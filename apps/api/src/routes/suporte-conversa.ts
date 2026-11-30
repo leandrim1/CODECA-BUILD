@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { created, ok, parseJsonBody, parseParams } from '../lib/http.js';
 import { RATE_LIMITS, enforceRateLimit } from '../lib/ratelimit.js';
 import { responder } from '../lib/suporte/assistente.js';
+import { configuracaoEfetiva } from '../lib/suporte/configuracao.js';
 import { montarContexto, proximoNumero } from '../lib/suporte/contexto.js';
 import { requireCapability, sessionOf } from '../middleware/auth.js';
 import type { AppBindings } from '../types.js';
@@ -64,7 +65,10 @@ export function suporteConversaRoutes() {
       .orderBy(desc(schema.supportConversations.updatedAt))
       .limit(30);
 
-    return ok(c, { conversas: linhas, assistenteAtivo: Boolean(assistenteDe(c)) });
+    // Ativo e permitido E existir: a configuracao libera, a fabrica diz se ha.
+    const configuracao = await configuracaoEfetiva(ctx.db, ctx.env);
+    const assistente = configuracao.permitido ? ctx.assistente(configuracao.modelo) : null;
+    return ok(c, { conversas: linhas, assistenteAtivo: Boolean(assistente) });
   });
 
   /** Uma conversa com as mensagens. */
@@ -294,13 +298,23 @@ async function perguntar(c: Context<AppBindings>, conversaId: string, pergunta: 
     createdAt: ctx.now(),
   });
 
+  /*
+    As configuracoes sao lidas A CADA pergunta, e nao uma vez por processo.
+
+    E uma consulta de uma linha, e e o que faz desligar o assistente pela tela
+    ter efeito agora: guardado em memoria, o corte so valeria no proximo
+    reinicio -- justamente o oposto do motivo de existir a tela.
+  */
+  const configuracao = await configuracaoEfetiva(ctx.db, ctx.env);
+
   const resultado = await responder({
     db: ctx.db,
     conversaId,
     tenantId: tenant.tenantId,
     pergunta,
-    assistente: assistenteDe(c),
-    timeoutMs: ctx.env.SUPORTE_IA_TIMEOUT_MS,
+    assistente: configuracao.permitido ? ctx.assistente(configuracao.modelo) : null,
+    timeoutMs: configuracao.timeoutMs,
+    limiteDeTrechos: configuracao.trechosPorResposta,
   });
 
   await ctx.db.insert(schema.supportMessages).values({
@@ -335,17 +349,6 @@ async function perguntar(c: Context<AppBindings>, conversaId: string, pergunta: 
     */
     falha: resultado.falha,
   };
-}
-
-/**
- * O assistente desta instalacao, ou `null`.
- *
- * `SUPORTE_IA_ATIVO=false` desliga sem remover a chave -- e o jeito de cortar
- * custo ou isolar um problema sem mexer em segredo.
- */
-function assistenteDe(c: Context<AppBindings>) {
-  const ctx = c.get('ctx');
-  return ctx.env.SUPORTE_IA_ATIVO ? ctx.assistente : null;
 }
 
 /** A conversa da empresa da sessao. Identificador de outra empresa da 404. */

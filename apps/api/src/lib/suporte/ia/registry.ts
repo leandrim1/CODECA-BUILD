@@ -10,7 +10,7 @@ import type { ProvedorDeIA } from './tipos.js';
  * assistente para ja oferecer o chamado, em vez de fazer o cliente esperar
  * por um erro.
  */
-export function provedorDeIA(env: Env): ProvedorDeIA | null {
+export function provedorDeIA(env: Env, modelo = env.GEMINI_MODEL): ProvedorDeIA | null {
   if (!env.GEMINI_API_KEY) return null;
-  return provedorGemini({ apiKey: env.GEMINI_API_KEY, modelo: env.GEMINI_MODEL });
+  return provedorGemini({ apiKey: env.GEMINI_API_KEY, modelo: modelo || env.GEMINI_MODEL });
 }

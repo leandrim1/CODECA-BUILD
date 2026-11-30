@@ -71,3 +71,20 @@ export function tituloDaConversa(pergunta: string): string {
   const espaco = corte.lastIndexOf(' ');
   return `${(espaco > 30 ? corte.slice(0, espaco) : corte).trim()}…`;
 }
+
+/**
+ * As configuracoes do assistente que a tela edita.
+ *
+ * A chave da API NAO esta aqui, e nunca estara: ela e variavel de ambiente.
+ * Campo nenhum desta tela aceita segredo.
+ */
+export const configuracaoDoAssistenteSchema = z.object({
+  iaAtiva: z.boolean(),
+  /** Vazio: usa o modelo da variavel de ambiente. */
+  modelo: z.string().trim().max(80).default(''),
+  /** Zero: usa o teto da variavel de ambiente. */
+  timeoutMs: z.coerce.number().int().min(0).max(60_000).default(0),
+  /** Zero: usa o padrao da busca. */
+  trechosPorResposta: z.coerce.number().int().min(0).max(20).default(0),
+});
+export type ConfiguracaoDoAssistente = z.infer<typeof configuracaoDoAssistenteSchema>;

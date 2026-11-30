@@ -658,8 +658,19 @@ export const suporteApi = {
 
 /** A fila de atendimento, no painel mestre. */
 export const chamadosDaPlataformaApi = {
+  /**
+   * A fila, com a contagem de cada visao.
+   *
+   * As contagens vem junto da lista, e nao de outra rota: quem atende decide
+   * para onde olhar ao mesmo tempo em que olha, e numeros que chegam depois
+   * fazem a tela pular.
+   */
   listar: (params: Record<string, string | number | undefined> = {}) =>
-    api.get<Paginated<ChamadoResumo>>(`/api/platform/chamados${query(params)}`),
+    api.get<Paginated<ChamadoResumo> & { contagens: Record<string, number> }>(
+      `/api/platform/chamados${query(params)}`,
+    ),
+  /** So os numeros, para o sinal na barra. Leve: e pedido em toda tela. */
+  pendencias: () => api.get<Record<string, number>>('/api/platform/chamados/pendencias'),
   detalhe: (ticketId: string) => api.get<ChamadoDetalhe>(`/api/platform/chamados/${ticketId}`),
   responder: (ticketId: string, corpo: string) =>
     api.post<void>(`/api/platform/chamados/${ticketId}/mensagens`, { corpo }),
@@ -716,6 +727,24 @@ export const baseDeConhecimentoApi = {
   ) => api.patch<void>(`/api/platform/base-de-conhecimento/${artigoId}`, corpo),
   importar: () =>
     api.post<{ importados: number; jaExistiam: number }>('/api/platform/base-de-conhecimento/importar', {}),
+  /**
+   * As configuracoes do assistente.
+   *
+   * A chave da API nunca vem por aqui -- `temChave` diz apenas se existe uma.
+   */
+  configuracoes: () =>
+    api.get<{
+      guardado: { iaAtiva: boolean; modelo: string; timeoutMs: number; trechosPorResposta: number };
+      efetivo: { ativo: boolean; modelo: string; timeoutMs: number; trechosPorResposta: number };
+      temChave: boolean;
+      ambientePermite: boolean;
+    }>('/api/platform/suporte/configuracoes'),
+  salvarConfiguracoes: (corpo: {
+    iaAtiva: boolean;
+    modelo: string;
+    timeoutMs: number;
+    trechosPorResposta: number;
+  }) => api.put<void>('/api/platform/suporte/configuracoes', corpo),
   experimentar: (pergunta: string) =>
     api.get<{ pergunta: string; trechos: TrechoRecuperado[] }>(
       `/api/platform/base-de-conhecimento/experimentar/consulta${query({ pergunta })}`,

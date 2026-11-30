@@ -68,6 +68,8 @@ export interface PedidoNaConversa {
   /** `null` quando nao ha chave, ou quando o assistente esta desligado. */
   assistente: ProvedorDeIA | null;
   timeoutMs: number;
+  /** Quantos trechos da base entram na resposta. Zero usa o padrao da busca. */
+  limiteDeTrechos?: number;
 }
 
 export async function responder(pedido: PedidoNaConversa): Promise<ResultadoDaResposta> {
@@ -77,7 +79,10 @@ export async function responder(pedido: PedidoNaConversa): Promise<ResultadoDaRe
     return { autor: 'sistema', corpo: RECADO.sem_assistente, falha: 'sem_assistente', ...vazio };
   }
 
-  const trechos = await provedorDeBusca(pedido.db).buscar({ texto: pedido.pergunta });
+  const trechos = await provedorDeBusca(pedido.db).buscar({
+    texto: pedido.pergunta,
+    ...(pedido.limiteDeTrechos ? { limite: pedido.limiteDeTrechos } : {}),
+  });
   if (trechos.length === 0) {
     // Sem material, a resposta e escrita aqui. Ver o comentario do topo.
     return { autor: 'assistente', corpo: SEM_RESPOSTA_NA_BASE, falha: 'sem_base', ...vazio };

@@ -219,7 +219,8 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     mailer,
     blob,
     domains: options.domains ?? createUnconfiguredDomainProvider(),
-    assistente: options.assistente ?? null,
+    // A fabrica ignora o modelo: o duplo responde o mesmo em qualquer um.
+    assistente: () => options.assistente ?? null,
     billing,
     // Webhooks de saida por padrao; o teste do login com Google injeta o seu.
     fetch: options.fetch ?? webhooks.fetch,

@@ -6,7 +6,9 @@ import { Logo } from '../components/Logo.js';
 import { SidebarPlataforma } from '../components/SidebarPlataforma.js';
 import { NavigationProgress, PageArea } from '../components/PageFeedback.js';
 import { MENU_DA_PLATAFORMA } from '../lib/menuDaPlataforma.js';
+import { chamadosDaPlataformaApi } from '../services/endpoints.js';
 import { useAuth } from '../hooks/useAuth.js';
+import { useResource } from '../hooks/useResource.js';
 import { useConsultaDeMidia } from '../hooks/useConsultaDeMidia.js';
 import { useMenuRecolhido } from '../hooks/useMenuRecolhido.js';
 
@@ -72,10 +74,29 @@ export function PlatformLayout() {
     };
   }, [aberta]);
 
+  /*
+    O sinal de chamados esperando o suporte.
+
+    E o aviso interno que existe hoje: quem atende ve, de qualquer tela da
+    plataforma, que ha alguem esperando. Nao e notificacao ativa -- nao sai
+    e-mail nem toca nada -- e por uma razao registrada em `docs/suporte.md`:
+    os modelos de e-mail desta plataforma sao aprovados um a um pelo dono do
+    produto, e inventar um aqui seria prometer um aviso que ninguem aprovou.
+
+    Atualiza ao carregar a area, e nao em tempo real. Uma consulta em laco
+    para manter um numero vivo custaria uma viagem ao banco por minuto, em
+    toda aba aberta, para um numero que muda poucas vezes por dia.
+  */
+  const pendencias = useResource('plataforma.pendencias', () => chamadosDaPlataformaApi.pendencias(), []);
+  const esperando = pendencias.data?.esperandoSuporte ?? 0;
+  const itens = MENU_DA_PLATAFORMA.map((item) =>
+    item.to === '/plataforma/chamados' && esperando > 0 ? { ...item, sinal: esperando } : item,
+  );
+
   return (
     <div className="min-h-dvh bg-slate-50">
       <SidebarPlataforma
-        itens={MENU_DA_PLATAFORMA}
+        itens={itens}
         aberta={aberta}
         fora={ehCelular && !aberta}
         fecharRef={fecharRef}

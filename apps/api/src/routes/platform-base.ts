@@ -5,6 +5,7 @@ import {
   artigoPatchSchema,
   artigoQuerySchema,
   artigoSchema,
+  configuracaoDoAssistenteSchema,
   experimentarSchema,
   recortarEmTrechos,
   slugDoArtigo,
@@ -13,6 +14,7 @@ import {
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { created, noContent, ok, parseJsonBody, parseParams, parseQuery } from '../lib/http.js';
+import { configuracaoEfetiva, configuracaoGuardada } from '../lib/suporte/configuracao.js';
 import { provedorDeBusca } from '../lib/suporte/base/index.js';
 import { requirePlatform, sessionOf } from '../middleware/auth.js';
 import type { AppBindings } from '../types.js';
@@ -259,6 +261,58 @@ export function platformBaseRoutes() {
     const { pergunta } = parseQuery(c, experimentarSchema);
     const trechos = await provedorDeBusca(ctx.db).buscar({ texto: pergunta });
     return ok(c, { pergunta, trechos });
+  });
+
+  /**
+   * As configuracoes do assistente.
+   *
+   * Devolve o que esta GUARDADO e tambem o EFETIVO -- quem configura precisa
+   * ver os dois: "modelo em branco" nao diz qual modelo esta respondendo, e
+   * "ligado" na tela nao significa ligado se a variavel de ambiente desligou
+   * ou se nao ha chave.
+   *
+   * A chave da API nao aparece aqui, nem parcialmente. O que a tela mostra e
+   * se EXISTE uma, nunca o valor.
+   */
+  app.get('/suporte/configuracoes', requirePlatform('platform:support:base'), async (c) => {
+    const ctx = c.get('ctx');
+    const [guardado, efetivo] = await Promise.all([
+      configuracaoGuardada(ctx.db),
+      configuracaoEfetiva(ctx.db, ctx.env),
+    ]);
+    // "Ativo" e a configuracao permitir E haver um provedor: sem chave, nao
+    // ha a quem perguntar, e dizer "ligado" mandaria procurar no lugar errado.
+    const assistente = efetivo.permitido ? ctx.assistente(efetivo.modelo) : null;
+    return ok(c, {
+      guardado,
+      efetivo: { ...efetivo, ativo: Boolean(assistente) },
+      /** Se ha chave configurada no ambiente. Nunca o valor dela. */
+      temChave: Boolean(ctx.env.GEMINI_API_KEY),
+      /** Se o ambiente permite. Com `false`, a tela nao consegue ligar. */
+      ambientePermite: ctx.env.SUPORTE_IA_ATIVO,
+    });
+  });
+
+  app.put('/suporte/configuracoes', requirePlatform('platform:support:base'), async (c) => {
+    const ctx = c.get('ctx');
+    const sessao = sessionOf(c);
+    const entrada = await parseJsonBody(c, configuracaoDoAssistenteSchema);
+
+    await ctx.db
+      .insert(schema.supportSettings)
+      .values({
+        id: 1,
+        ...entrada,
+        atualizadoPor: sessao.user.id,
+        createdAt: ctx.now(),
+        updatedAt: ctx.now(),
+      })
+      .onConflictDoUpdate({
+        target: schema.supportSettings.id,
+        set: { ...entrada, atualizadoPor: sessao.user.id, updatedAt: ctx.now() },
+      });
+
+    return noContent(c);
   });
 
   return app;

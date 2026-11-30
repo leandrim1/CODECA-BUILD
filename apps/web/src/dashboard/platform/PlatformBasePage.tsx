@@ -107,6 +107,8 @@ export function PlatformBasePage() {
         }
       />
 
+      <ConfiguracoesDoAssistente />
+
       <Experimentar />
 
       <Card>
@@ -202,6 +204,130 @@ export function PlatformBasePage() {
         </CardBody>
       </Card>
     </div>
+  );
+}
+
+/**
+ * As configuracoes do assistente.
+ *
+ * Mostra o GUARDADO e o EFETIVO lado a lado, porque os dois podem discordar:
+ * "ligado" aqui nao significa ligado se a variavel de ambiente desligou ou se
+ * nao ha chave. Uma tela que mostrasse so o guardado faria alguem procurar o
+ * problema no lugar errado.
+ *
+ * A chave da API nao aparece, nem em parte: ela e variavel de ambiente, e
+ * esta tela so sabe se existe uma.
+ */
+function ConfiguracoesDoAssistente() {
+  const toast = useToast();
+  const [aberto, setAberto] = useState(false);
+  const config = useResource('base.configuracoes', () => baseDeConhecimentoApi.configuracoes(), []);
+
+  const [ativa, setAtiva] = useState(true);
+  const [modelo, setModelo] = useState('');
+  const [timeout, setTimeoutMs] = useState('0');
+  const [trechos, setTrechos] = useState('0');
+  const [carregado, setCarregado] = useState(false);
+
+  // Preenche os campos uma vez, quando os valores chegam: depois disso quem
+  // manda e quem esta digitando.
+  if (config.data && !carregado) {
+    setAtiva(config.data.guardado.iaAtiva);
+    setModelo(config.data.guardado.modelo);
+    setTimeoutMs(String(config.data.guardado.timeoutMs));
+    setTrechos(String(config.data.guardado.trechosPorResposta));
+    setCarregado(true);
+  }
+
+  const salvar = useMutation<void, void>(
+    async () => {
+      await baseDeConhecimentoApi.salvarConfiguracoes({
+        iaAtiva: ativa,
+        modelo: modelo.trim(),
+        timeoutMs: Number(timeout) || 0,
+        trechosPorResposta: Number(trechos) || 0,
+      });
+    },
+    {
+      onSuccess: () => {
+        toast.success('Configurações salvas', 'Valem a partir da próxima pergunta.');
+        config.reload();
+      },
+      onError: (erro) => toast.error('Não foi possível salvar', erro.message),
+    },
+  );
+
+  const efetivo = config.data?.efetivo;
+
+  return (
+    <Card>
+      <CardHeader
+        title="O assistente"
+        description={
+          efetivo
+            ? efetivo.ativo
+              ? `Respondendo com ${efetivo.modelo}.`
+              : 'Desligado: o suporte segue pelos chamados.'
+            : undefined
+        }
+        actions={
+          <Button variant="outline" size="sm" onClick={() => setAberto((a) => !a)}>
+            {aberto ? 'Fechar' : 'Configurar'}
+          </Button>
+        }
+      />
+      {aberto ? (
+        <CardBody className="grid gap-4">
+          {config.data && !config.data.temChave ? (
+            <Alert tone="warning" title="Sem chave configurada">
+              O assistente não responde enquanto a chave da API não estiver nas variáveis de ambiente do
+              servidor. Ela não se configura por aqui, de propósito: segredo em banco aparece em backup e
+              em tela de administração.
+            </Alert>
+          ) : null}
+
+          {config.data && !config.data.ambientePermite ? (
+            <Alert tone="warning" title="Desligado no servidor">
+              A variável de ambiente desliga o assistente, e ela vence o que estiver marcado aqui. É assim
+              para quem opera o servidor conseguir cortar sem depender desta tela.
+            </Alert>
+          ) : null}
+
+          <Switch
+            label="Assistente ligado"
+            hint="Desligado, a conversa já oferece o chamado em vez de fazer a pessoa esperar."
+            checked={ativa}
+            onChange={setAtiva}
+          />
+          <TextInput
+            label="Modelo"
+            value={modelo}
+            onChange={(e) => setModelo(e.target.value)}
+            placeholder={efetivo?.modelo ?? ''}
+            hint="Em branco usa o modelo definido no servidor."
+          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <TextInput
+              label="Tempo máximo de espera (ms)"
+              value={timeout}
+              onChange={(e) => setTimeoutMs(e.target.value)}
+              hint="Zero usa o valor do servidor."
+            />
+            <TextInput
+              label="Trechos por resposta"
+              value={trechos}
+              onChange={(e) => setTrechos(e.target.value)}
+              hint="Zero usa o padrão. Mais trechos custam mais e diluem o que importa."
+            />
+          </div>
+          <div>
+            <Button loading={salvar.loading} onClick={() => void salvar.run(undefined)}>
+              Salvar
+            </Button>
+          </div>
+        </CardBody>
+      ) : null}
+    </Card>
   );
 }
 

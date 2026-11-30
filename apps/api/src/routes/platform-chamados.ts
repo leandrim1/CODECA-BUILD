@@ -1,12 +1,15 @@
 import { asc, count, desc, eq, inArray, schema, type Database } from '@codeca/database';
 import {
   AppError,
+  TICKET_STATUSES,
   TICKET_STATUSES_ABERTOS,
+  TICKET_STATUSES_COM_SUPORTE,
   atualizarTicketSchema,
   paginate,
   responderTicketSchema,
   ticketQuerySchema,
   uuidSchema,
+  type TicketStatus,
 } from '@codeca/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -36,12 +39,21 @@ export function platformChamadosRoutes() {
     const ctx = c.get('ctx');
     const consulta = parseQuery(c, ticketQuerySchema);
 
+    /*
+      `esperando_suporte` nao e uma situacao: e a fila de quem atende, as
+      duas em que a bola esta deste lado. Existe porque o contador e a lista
+      precisam concordar -- na primeira versao o numero dizia 3 e a lista
+      trazia 4, incluindo um chamado que esperava o CLIENTE. Numero e lista
+      discordando e o que faz alguem parar de confiar na fila.
+    */
     const filtro =
       consulta.situacao === 'todos'
         ? undefined
         : consulta.situacao === 'abertos'
           ? inArray(schema.tickets.status, [...TICKET_STATUSES_ABERTOS])
-          : eq(schema.tickets.status, consulta.situacao);
+          : consulta.situacao === 'esperando_suporte'
+            ? inArray(schema.tickets.status, [...TICKET_STATUSES_COM_SUPORTE])
+            : eq(schema.tickets.status, consulta.situacao);
 
     const [linhas, [total]] = await Promise.all([
       ctx.db
@@ -68,7 +80,25 @@ export function platformChamadosRoutes() {
       ctx.db.select({ value: count() }).from(schema.tickets).where(filtro),
     ]);
 
-    return ok(c, paginate(linhas, total?.value ?? 0, { page: consulta.page, pageSize: consulta.pageSize }));
+    return ok(c, {
+      ...paginate(linhas, total?.value ?? 0, { page: consulta.page, pageSize: consulta.pageSize }),
+      contagens: await contagensDaFila(ctx.db),
+    });
+  });
+
+  /**
+   * So os numeros, para o sinal na barra do painel mestre.
+   *
+   * Rota propria, e leve, porque ela e pedida em TODA tela da plataforma --
+   * carregar a fila inteira para desenhar um numero seria pagar a lista a
+   * cada navegacao.
+   *
+   * Declarada ANTES de `/chamados/:ticketId`: o Hono casa na ordem, e
+   * "pendencias" cairia no parametro de identificador.
+   */
+  app.get('/chamados/pendencias', requirePlatform('platform:support:tickets'), async (c) => {
+    const ctx = c.get('ctx');
+    return ok(c, await contagensDaFila(ctx.db));
   });
 
   app.get('/chamados/:ticketId', requirePlatform('platform:support:tickets'), async (c) => {
@@ -191,6 +221,42 @@ export function platformChamadosRoutes() {
   });
 
   return app;
+}
+
+/**
+ * Quantos chamados ha em cada situacao.
+ *
+ * Vem com a lista, e nao numa rota propria, porque quem atende decide para
+ * onde olhar JUNTO de olhar: numeros que chegam depois fazem a tela pular e
+ * valem uma viagem a mais ao banco por nada.
+ *
+ * `esperandoSuporte` e a unica que nao e uma situacao: e a soma das duas em
+ * que a bola esta deste lado. Um chamado `aguardando_cliente` nao entra, e e
+ * esse o ponto -- a fila que importa para quem atende nao e "tudo que esta
+ * aberto", e sim "o que esta parado comigo".
+ */
+export async function contagensDaFila(db: Database) {
+  const linhas = await db
+    .select({ status: schema.tickets.status, total: count() })
+    .from(schema.tickets)
+    .groupBy(schema.tickets.status);
+
+  const porSituacao = Object.fromEntries(TICKET_STATUSES.map((s) => [s, 0])) as Record<
+    TicketStatus,
+    number
+  >;
+  let todos = 0;
+  for (const linha of linhas) {
+    porSituacao[linha.status] = linha.total;
+    todos += linha.total;
+  }
+
+  return {
+    ...porSituacao,
+    todos,
+    abertos: TICKET_STATUSES_ABERTOS.reduce((soma, s) => soma + porSituacao[s], 0),
+    esperandoSuporte: TICKET_STATUSES_COM_SUPORTE.reduce((soma, s) => soma + porSituacao[s], 0),
+  };
 }
 
 /** Quantos chamados esperam atendimento. Usado pelo resumo do painel mestre. */

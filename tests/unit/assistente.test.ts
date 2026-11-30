@@ -4,10 +4,12 @@ import {
   ErroDoAssistente,
   INSTRUCAO,
   montarEntrada,
+  provedorDeIA,
   provedorGemini,
   traduzirFalha,
   type ClienteDeInteracoes,
 } from '../../apps/api/src/lib/suporte/ia/index.js';
+import type { Env } from '../../apps/api/src/env.js';
 import type { TrechoEncontrado } from '../../apps/api/src/lib/suporte/base/tipos.js';
 
 /**
@@ -181,5 +183,36 @@ describe('quando dá errado', () => {
     // A mensagem do erro e so o motivo: quem a mostrar ao cliente nao vaza
     // identificador de projeto nem pedaco de chave.
     expect(erro.message).toBe('assistente: nao_configurado');
+  });
+});
+
+describe('o registro de provedores', () => {
+  /*
+    E aqui que a chave decide se existe assistente -- e so aqui. A
+    configuracao do painel mestre diz se ele esta PERMITIDO; quem diz se ele
+    EXISTE e esta funcao. Uma primeira versao conferia a chave nos dois
+    lugares, e o resultado foi um duplo de teste considerado inexistente.
+  */
+  const env = (extra: Partial<Env>) =>
+    ({ GEMINI_API_KEY: '', GEMINI_MODEL: 'gemini-3.8-flash', ...extra }) as Env;
+
+  it('sem chave, não há provedor', () => {
+    expect(provedorDeIA(env({}))).toBeNull();
+  });
+
+  it('com chave, há provedor, no modelo configurado', () => {
+    const provedor = provedorDeIA(env({ GEMINI_API_KEY: 'k' }));
+    expect(provedor?.nome).toBe('gemini:gemini-3.8-flash');
+  });
+
+  it('o modelo pedido vence o do ambiente', () => {
+    // E o que faz trocar o modelo pela tela ter efeito sem reiniciar.
+    const provedor = provedorDeIA(env({ GEMINI_API_KEY: 'k' }), 'gemini-outro');
+    expect(provedor?.nome).toBe('gemini:gemini-outro');
+  });
+
+  it('modelo vazio cai no do ambiente', () => {
+    const provedor = provedorDeIA(env({ GEMINI_API_KEY: 'k' }), '');
+    expect(provedor?.nome).toBe('gemini:gemini-3.8-flash');
   });
 });

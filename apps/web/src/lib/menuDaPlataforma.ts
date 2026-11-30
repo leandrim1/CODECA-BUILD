@@ -30,6 +30,14 @@ export interface ItemDaPlataforma {
   icon: LucideIcon;
   /** Casa so com o endereco exato -- usado pela raiz, que e prefixo de todos. */
   end?: boolean;
+  /**
+   * Quantos itens esperam alguma coisa nesta tela.
+   *
+   * Preenchido pelo layout, e nao aqui: a lista e dado estatico, e o numero
+   * depende do banco. Zero ou ausente nao desenha nada -- um "0" ao lado do
+   * menu seria ruido permanente.
+   */
+  sinal?: number;
 }
 
 export const MENU_DA_PLATAFORMA: ItemDaPlataforma[] = [

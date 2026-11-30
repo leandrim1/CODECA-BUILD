@@ -233,6 +233,140 @@ describe('importar os artigos iniciais', () => {
   });
 });
 
+describe('configurações do assistente', () => {
+  const CONFIG = `${BASE.replace('/base-de-conhecimento', '')}/suporte/configuracoes`;
+
+  it('o cliente não chega nelas', async () => {
+    expect((await cliente.client.get(CONFIG)).status).toBe(403);
+    expect((await cliente.client.put(CONFIG, { iaAtiva: false })).status).toBe(403);
+  });
+
+  it('sem nada guardado, a instalação se comporta como antes da tela existir', async () => {
+    const resposta = await admin.client.get(CONFIG);
+    expect(resposta.status).toBe(200);
+    expect(resposta.body.guardado.iaAtiva).toBe(true);
+    expect(resposta.body.guardado.modelo).toBe('');
+    // Sem chave no ambiente de teste, o efetivo é desligado — e é isso que a
+    // tela precisa mostrar, em vez de "ligado" para um assistente que não
+    // tem a quem perguntar.
+    expect(resposta.body.efetivo.ativo).toBe(false);
+    expect(resposta.body.temChave).toBe(false);
+  });
+
+  it('nunca devolve a chave, nem em parte', async () => {
+    const corpo = JSON.stringify((await admin.client.get(CONFIG)).body);
+    expect(corpo).not.toMatch(/apiKey|api_key|GEMINI_API_KEY/i);
+    // O que a tela sabe é se existe uma chave, nunca qual é.
+    expect(corpo).toMatch(/"temChave":/);
+  });
+
+  it('guarda o que foi configurado', async () => {
+    const salvo = await admin.client.put(CONFIG, {
+      iaAtiva: false,
+      modelo: 'gemini-outro',
+      timeoutMs: 9000,
+      trechosPorResposta: 3,
+    });
+    expect(salvo.status).toBe(204);
+
+    const lido = await admin.client.get(CONFIG);
+    expect(lido.body.guardado).toMatchObject({
+      iaAtiva: false,
+      modelo: 'gemini-outro',
+      timeoutMs: 9000,
+      trechosPorResposta: 3,
+    });
+    expect(lido.body.efetivo.modelo).toBe('gemini-outro');
+    expect(lido.body.efetivo.timeoutMs).toBe(9000);
+  });
+
+  it('salvar duas vezes não cria uma segunda configuração', async () => {
+    await admin.client.put(CONFIG, { iaAtiva: true, modelo: 'um' });
+    await admin.client.put(CONFIG, { iaAtiva: true, modelo: 'dois' });
+    const lido = await admin.client.get(CONFIG);
+    expect(lido.body.guardado.modelo).toBe('dois');
+  });
+
+  it('recusa valores fora de faixa', async () => {
+    expect((await admin.client.put(CONFIG, { iaAtiva: true, timeoutMs: 600000 })).status).toBe(422);
+    expect((await admin.client.put(CONFIG, { iaAtiva: true, trechosPorResposta: 99 })).status).toBe(422);
+  });
+});
+
+describe('quem pode desligar o assistente', () => {
+  /*
+    A regra: o ambiente pode DESLIGAR sozinho, o banco nao pode LIGAR sozinho.
+
+    Quem opera o servidor precisa conseguir cortar o assistente sem depender
+    de uma tela e de um banco que podem estar justamente no meio do problema.
+  */
+  const CONFIG = '/api/platform/suporte/configuracoes';
+
+  /**
+   * Um provedor de mentira, so para existir.
+   *
+   * Sem ele o ajudante de testes devolve `null` -- nenhum teste chama a API
+   * de verdade --, e "ligado" nunca seria possivel. Quem garante que SEM
+   * CHAVE nao ha provedor e o registro, testado em
+   * `tests/unit/assistente.test.ts`.
+   */
+  const provedorQualquer = {
+    nome: 'duplo',
+    responder: async () => ({ texto: 'ok', interacaoId: '', provedor: 'duplo' }),
+  };
+
+  async function instalacao(env: Record<string, string>, comProvedor = true) {
+    const instancia = await createTestApi({
+      env,
+      ...(comProvedor ? { assistente: provedorQualquer } : {}),
+    });
+    const operador = await registerAccount(instancia, {
+      email: 'admin@codeca.test',
+      companyName: 'Plataforma',
+    });
+    await instancia.db
+      .update(schema.users)
+      .set({ platformRole: 'platform_admin' })
+      .where(eq(schema.users.id, operador.userId));
+    return { instancia, operador };
+  }
+
+  it('com chave e tudo ligado, o assistente está ativo', async () => {
+    const { instancia, operador } = await instalacao({ GEMINI_API_KEY: 'chave-de-teste' });
+    const lido = await operador.client.get(CONFIG);
+    expect(lido.body.efetivo.ativo).toBe(true);
+    await instancia.close();
+  });
+
+  it('a variável de ambiente desliga mesmo com a tela dizendo que está ligado', async () => {
+    const { instancia, operador } = await instalacao({
+      GEMINI_API_KEY: 'chave-de-teste',
+      SUPORTE_IA_ATIVO: 'false',
+    });
+    await operador.client.put(CONFIG, { iaAtiva: true });
+
+    const lido = await operador.client.get(CONFIG);
+    expect(lido.body.guardado.iaAtiva).toBe(true);
+    expect(lido.body.efetivo.ativo).toBe(false);
+    expect(lido.body.ambientePermite).toBe(false);
+    await instancia.close();
+  });
+
+  it('a tela desliga mesmo com o ambiente permitindo', async () => {
+    const { instancia, operador } = await instalacao({ GEMINI_API_KEY: 'chave-de-teste' });
+    await operador.client.put(CONFIG, { iaAtiva: false });
+    expect((await operador.client.get(CONFIG)).body.efetivo.ativo).toBe(false);
+    await instancia.close();
+  });
+
+  it('sem provedor, nada liga: não há a quem perguntar', async () => {
+    const { instancia, operador } = await instalacao({}, false);
+    await operador.client.put(CONFIG, { iaAtiva: true });
+    expect((await operador.client.get(CONFIG)).body.efetivo.ativo).toBe(false);
+    await instancia.close();
+  });
+});
+
 describe('filtros da lista', () => {
   it('filtra por situação, por categoria e por texto do título', async () => {
     await admin.client.post(`${BASE}/importar`, {});

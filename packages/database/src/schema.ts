@@ -3024,6 +3024,28 @@ export const ticketMessages = pgTable(
 );
 
 /**
+ * Configuracoes do assistente, editaveis no painel mestre.
+ *
+ * Linha unica (`id` = 1). A CHAVE DA API nao esta aqui, e nao por
+ * esquecimento: ela continua so em variavel de ambiente. Um segredo no banco
+ * apareceria em backup, em dump de depuracao e numa tela de administracao.
+ */
+export const supportSettings = pgTable('support_settings', {
+  id: integer('id').primaryKey().default(1),
+  /** Combina com `SUPORTE_IA_ATIVO` por E: a variavel ainda desliga sozinha. */
+  iaAtiva: boolean('ia_ativa').notNull().default(true),
+  /** Vazio usa `GEMINI_MODEL`. */
+  modelo: text('modelo').notNull().default(''),
+  /** Zero usa `SUPORTE_IA_TIMEOUT_MS`. */
+  timeoutMs: integer('timeout_ms').notNull().default(0),
+  /** Zero usa o padrao da busca. */
+  trechosPorResposta: integer('trechos_por_resposta').notNull().default(0),
+  atualizadoPor: uuid('atualizado_por').references(() => users.id, { onDelete: 'set null' }),
+  createdAt,
+  updatedAt,
+});
+
+/**
  * Conversa do cliente com o assistente de suporte.
  *
  * Separada de `tickets` de proposito: um chamado e um pedido de atendimento,

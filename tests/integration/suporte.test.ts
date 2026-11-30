@@ -335,3 +335,56 @@ describe('limite de abertura', () => {
     expect((await abrir(beta)).status).toBe(201);
   });
 });
+
+describe('as visões da fila', () => {
+  /** Coloca um chamado em cada situação, direto no banco. */
+  async function filaDeExemplo() {
+    const situacoes = ['aberto', 'em_atendimento', 'aguardando_cliente', 'resolvido', 'fechado'] as const;
+    for (const [i, status] of situacoes.entries()) {
+      const criado = await abrir(alpha);
+      if (status !== 'aberto') {
+        await api.db
+          .update(schema.tickets)
+          .set({ status })
+          .where(eq(schema.tickets.id, criado.body.id as string));
+      }
+      expect(criado.body.numero).toBe(i + 1);
+    }
+  }
+
+  it('o número de cada visão é igual ao tamanho da lista dela', async () => {
+    /*
+      O teste que esta regra pedia: a primeira versao mostrava "3" na visão
+      "Esperando o suporte" e listava 4 chamados, porque o contador somava
+      `aberto + em_atendimento` e o filtro usava os ABERTOS, que incluem
+      `aguardando_cliente`. Número e lista discordando é o que faz alguém
+      parar de confiar na fila.
+    */
+    await filaDeExemplo();
+
+    const visoes: Array<[string, string]> = [
+      ['esperando_suporte', 'esperandoSuporte'],
+      ['abertos', 'abertos'],
+      ['aberto', 'aberto'],
+      ['em_atendimento', 'em_atendimento'],
+      ['aguardando_cliente', 'aguardando_cliente'],
+      ['resolvido', 'resolvido'],
+      ['fechado', 'fechado'],
+      ['todos', 'todos'],
+    ];
+
+    for (const [situacao, contagem] of visoes) {
+      const resposta = await admin.client.get(`/api/platform/chamados?situacao=${situacao}&pageSize=100`);
+      expect(resposta.status, situacao).toBe(200);
+      expect(resposta.body.items.length, `lista de ${situacao}`).toBe(resposta.body.contagens[contagem]);
+    }
+  });
+
+  it('"esperando o suporte" deixa de fora quem espera o cliente', async () => {
+    await filaDeExemplo();
+    const resposta = await admin.client.get('/api/platform/chamados?situacao=esperando_suporte&pageSize=100');
+    const situacoes = resposta.body.items.map((t: { status: string }) => t.status);
+    expect(situacoes).not.toContain('aguardando_cliente');
+    expect(situacoes.sort()).toEqual(['aberto', 'em_atendimento']);
+  });
+});

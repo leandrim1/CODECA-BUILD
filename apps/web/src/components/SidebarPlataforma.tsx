@@ -145,7 +145,9 @@ export function SidebarPlataforma({
                 title={soIcones ? item.label : undefined}
                 className={({ isActive }) =>
                   cx(
-                    'flex items-center rounded-xl text-sm',
+                    // `relative`: o ponto do sinal, no trilho de icones, se
+                    // posiciona dentro deste botao.
+                    'relative flex items-center rounded-xl text-sm',
                     'transition-all duration-200 ease-[var(--ease-out-soft)]',
                     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-400',
                     soIcones ? 'size-11 justify-center' : 'gap-3 px-3 py-2.5',
@@ -159,6 +161,7 @@ export function SidebarPlataforma({
                 {/* O rotulo nunca desaparece da arvore: recolhido, ele vira o
                     nome acessivel do link em vez de um icone mudo. */}
                 <span className={soIcones ? 'sr-only' : 'truncate'}>{item.label}</span>
+                {item.sinal ? <Sinal quantos={item.sinal} soIcone={soIcones} /> : null}
               </NavLink>
             </li>
           ))}
@@ -276,4 +279,31 @@ function iniciais(user: SessionUser | null): string {
   if (partes.length === 0) return (user?.email ?? '').charAt(0).toUpperCase();
   if (partes.length === 1) return partes[0]!.charAt(0).toUpperCase();
   return (partes[0]!.charAt(0) + partes[partes.length - 1]!.charAt(0)).toUpperCase();
+}
+
+/**
+ * Quantos itens esperam alguma coisa, ao lado do item de menu.
+ *
+ * Recolhido vira um ponto: o numero nao caberia dentro de um botao de 44
+ * pixels sem virar duas letras ilegiveis. O numero continua na arvore, como
+ * texto acessivel, nos dois casos -- quem usa leitor de tela ouve "Chamados,
+ * 3 esperando", e nao "Chamados, ponto".
+ */
+function Sinal({ quantos, soIcone }: { quantos: number; soIcone: boolean }) {
+  const texto = `${quantos} esperando o suporte`;
+
+  if (soIcone) {
+    return (
+      <span className="absolute right-2 top-2 size-2 rounded-full bg-amber-400">
+        <span className="sr-only">{texto}</span>
+      </span>
+    );
+  }
+
+  return (
+    <span className="ml-auto flex-none rounded-full bg-amber-400/15 px-2 py-0.5 text-xs font-medium text-amber-300">
+      <span aria-hidden="true">{quantos > 99 ? '99+' : quantos}</span>
+      <span className="sr-only">{texto}</span>
+    </span>
+  );
 }

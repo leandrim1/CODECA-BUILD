@@ -50,8 +50,27 @@ const TOM: Record<TicketStatus, 'neutral' | 'warning' | 'success' | 'info'> = {
   fechado: 'neutral',
 };
 
+/**
+ * As visoes da fila, na ordem em que quem atende precisa delas.
+ *
+ * "Esperando o suporte" vem primeiro e nao e uma situacao: e a soma das duas
+ * em que a bola esta deste lado. Um chamado `aguardando_cliente` continua
+ * aberto, mas nao esta parado com a equipe -- misturar os dois faria a fila
+ * parecer maior do que o trabalho que ha para fazer.
+ */
+const VISOES = [
+  { valor: 'esperando_suporte', rotulo: 'Esperando o suporte', contagem: 'esperandoSuporte' },
+  { valor: 'aberto', rotulo: 'Sem resposta', contagem: 'aberto' },
+  { valor: 'em_atendimento', rotulo: 'Em atendimento', contagem: 'em_atendimento' },
+  { valor: 'aguardando_cliente', rotulo: 'Aguardando o cliente', contagem: 'aguardando_cliente' },
+  { valor: 'resolvido', rotulo: 'Resolvidos', contagem: 'resolvido' },
+  { valor: 'fechado', rotulo: 'Fechados', contagem: 'fechado' },
+  { valor: 'todos', rotulo: 'Todos', contagem: 'todos' },
+] as const;
+
 export function PlatformChamadosPage() {
-  const [situacao, setSituacao] = useState<'abertos' | 'todos'>('abertos');
+  // Abre na fila que importa para quem atende: o que esta parado deste lado.
+  const [situacao, setSituacao] = useState<string>('esperando_suporte');
   const [selecionado, setSelecionado] = useState<string | null>(null);
 
   const fila = useResource(
@@ -75,18 +94,36 @@ export function PlatformChamadosPage() {
       ) : (
         <Card>
           <CardHeader
-            title={situacao === 'abertos' ? 'Esperando atendimento' : 'Todos os chamados'}
-            actions={
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setSituacao((atual) => (atual === 'abertos' ? 'todos' : 'abertos'))}
-              >
-                {situacao === 'abertos' ? 'Ver todos' : 'Ver só os abertos'}
-              </Button>
-            }
+            title={VISOES.find((v) => v.valor === situacao)?.rotulo ?? 'Chamados'}
+            description="A fila é da plataforma inteira: aqui não há filtro por empresa."
           />
-          <CardBody>
+          <CardBody className="grid gap-4">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Visões da fila">
+              {VISOES.map((visao) => {
+                const quantos = fila.data?.contagens?.[visao.contagem] ?? 0;
+                const ativa = situacao === visao.valor;
+                return (
+                  <button
+                    key={visao.valor}
+                    type="button"
+                    aria-pressed={ativa}
+                    onClick={() => setSituacao(visao.valor)}
+                    className={cx(
+                      'rounded-full border px-3 py-1.5 text-sm transition-colors duration-200',
+                      'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600',
+                      ativa
+                        ? 'border-brand-600 bg-brand-600 text-white'
+                        : 'border-slate-200 text-slate-700 hover:bg-slate-50',
+                    )}
+                  >
+                    {visao.rotulo}
+                    <span className={cx('ml-2 text-xs', ativa ? 'text-white/80' : 'text-slate-500')}>
+                      {quantos}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
             <ResourcePanel resource={fila}>
               {(dados) =>
                 dados.items.length === 0 ? (

@@ -122,7 +122,37 @@ Nada é obrigatório. Sem chave, o suporte segue inteiro pelo chamado.
 Em produção a chave vive nas Environment Variables da Vercel, como
 *Sensitive*. Nunca em `VITE_*`, nunca devolvida por rota, nunca em registro.
 
-## 8. Limites de uso
+## 8. Configurações no painel mestre
+
+Em `/plataforma/base-de-conhecimento`, no cartão **O assistente**: ligar e
+desligar, trocar o modelo, o teto de espera e quantos trechos entram em cada
+resposta. Valem a partir da pergunta seguinte — são lidas a cada pergunta, e
+não guardadas em memória, porque guardar faria o desligamento só valer no
+próximo reinício, que é o oposto do motivo de a tela existir.
+
+**A chave da API não está lá, e nunca estará.** Ela continua só em variável de
+ambiente. Um segredo no banco apareceria em backup, em dump de depuração e
+numa tela de administração; trocar o segredo de lugar não é conveniência, é
+aumento de superfície. A tela só sabe se **existe** uma chave.
+
+A regra de quem manda, em uma frase: **o ambiente pode desligar sozinho; o
+banco não pode ligar sozinho.**
+
+| Ambiente | Banco | Resultado |
+| --- | --- | --- |
+| Sem chave | ligado | **desligado** — não há a quem perguntar |
+| `SUPORTE_IA_ATIVO=false` | ligado | **desligado** |
+| permite | desligado | **desligado** |
+| permite, com chave | ligado | ligado |
+
+Quem opera o servidor precisa conseguir cortar o assistente sem depender de
+uma tela e de um banco que podem estar justamente no meio do problema.
+
+A tela mostra o **guardado** e o **efetivo** lado a lado, porque os dois podem
+discordar: "ligado" não significa ligado se a variável desligou. Uma tela que
+mostrasse só o guardado faria alguém procurar o problema no lugar errado.
+
+## 9. Limites de uso
 
 | Cota | Quanto | Por quê |
 | --- | --- | --- |
@@ -130,7 +160,7 @@ Em produção a chave vive nas Environment Variables da Vercel, como
 | Abertura de chamado | 10/hora por empresa | Já existia |
 | Tamanho da pergunta | 2000 caracteres | Texto colado por engano empurraria os trechos da base para fora do orçamento |
 
-## 9. Onde está no código
+## 10. Onde está no código
 
 | Peça | Arquivo |
 | --- | --- |
@@ -140,12 +170,11 @@ Em produção a chave vive nas Environment Variables da Vercel, como
 | Pergunta → resposta | `apps/api/src/lib/suporte/assistente.ts` |
 | Rotas | `apps/api/src/routes/suporte-conversa.ts` |
 | Tela | `apps/web/src/dashboard/suporte/ConversaDeSuporte.tsx` |
-| Testes | `tests/unit/assistente.test.ts`, `tests/integration/suporte-conversa.test.ts` |
+| Configurações efetivas | `apps/api/src/lib/suporte/configuracao.ts` |
+| Testes | `tests/unit/assistente.test.ts`, `tests/integration/suporte-conversa.test.ts`, `tests/integration/base-de-conhecimento-admin.test.ts` |
 
-## 10. O que ainda não existe
+## 11. O que ainda não existe
 
 - **A chamada real.** Ver o aviso do topo.
 - **Área de atendimento com as seis situações** e notificações internas.
-- **Configurações de administração** do assistente (hoje são variáveis de
-  ambiente).
 - **Anexos** na conversa.
