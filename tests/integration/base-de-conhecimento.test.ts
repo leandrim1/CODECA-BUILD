@@ -77,6 +77,7 @@ beforeEach(async () => {
       trechos.map((t) => ({
         artigoId: linha!.id,
         ordem: t.ordem,
+        artigoTitulo: artigo.titulo,
         tituloSecao: t.tituloSecao,
         texto: t.texto,
       })),

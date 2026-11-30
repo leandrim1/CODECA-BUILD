@@ -3066,6 +3066,8 @@ export const kbTrechos = pgTable(
       .notNull()
       .references(() => kbArtigos.id, { onDelete: 'cascade' }),
     ordem: integer('ordem').notNull(),
+    /** O titulo do artigo, repetido aqui para poder pesar no indice de busca. */
+    artigoTitulo: text('artigo_titulo').notNull().default(''),
     tituloSecao: text('titulo_secao').notNull().default(''),
     texto: text('texto').notNull(),
     /** Reservada para um adaptador vetorial futuro. Nula hoje. */

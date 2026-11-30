@@ -85,18 +85,38 @@ CREATE TABLE IF NOT EXISTS "kb_trechos" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
   "artigo_id" uuid NOT NULL REFERENCES "kb_artigos"("id") ON DELETE CASCADE,
   "ordem" integer NOT NULL,
+  /*
+    O titulo do ARTIGO, repetido em cada trecho.
+
+    Nao e descuido de normalizacao: e o que permite pesar o titulo no indice.
+    Uma coluna gerada so enxerga a propria linha, entao sem esta copia o
+    assunto do artigo ficaria de fora da busca -- e foi o que aconteceu:
+    "onde edito o texto sobre a empresa" caia no artigo de primeiros passos,
+    que repete "empresa" muitas vezes, em vez do artigo de conteudo, cujo
+    TITULO e exatamente sobre isso.
+  */
+  "artigo_titulo" text DEFAULT '' NOT NULL,
   -- O titulo da secao de onde o trecho saiu: entra na resposta como fonte.
   "titulo_secao" text DEFAULT '' NOT NULL,
   "texto" text NOT NULL,
   /*
-    O indice de busca, calculado pelo BANCO e nao pela aplicacao.
+    O indice de busca, calculado pelo BANCO e nao pela aplicacao, com PESO
+    por campo.
 
     Coluna gerada significa que nao existe estado para sincronizar: editar o
     texto reescreve o indice na mesma transacao. Um gatilho ou uma escrita
     em duas etapas deixaria trecho com indice velho em alguma falha.
+
+    Os pesos sao `A` para o titulo do artigo, `B` para o da secao e `C` para
+    o corpo, e o `ts_rank_cd` os usa na ordenacao: um trecho cujo ARTIGO e
+    sobre o assunto perguntado ganha de um trecho que so menciona a palavra
+    de passagem. Sem peso, os tres campos valiam o mesmo e o artigo mais
+    tagarela vencia -- medido.
   */
   "busca" tsvector GENERATED ALWAYS AS (
-    to_tsvector('portuguese', f_unaccent(coalesce("titulo_secao", '') || ' ' || "texto"))
+    setweight(to_tsvector('portuguese', f_unaccent(coalesce("artigo_titulo", ''))), 'A')
+    || setweight(to_tsvector('portuguese', f_unaccent(coalesce("titulo_secao", ''))), 'B')
+    || setweight(to_tsvector('portuguese', f_unaccent("texto")), 'C')
   ) STORED,
   -- Reservada para um adaptador vetorial futuro. Nula hoje, de proposito:
   -- ver o comentario do topo.

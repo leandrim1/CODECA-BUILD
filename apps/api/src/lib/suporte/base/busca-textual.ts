@@ -22,6 +22,15 @@ import { LIMITE_PADRAO, type ConsultaDeBusca, type ProvedorDeBusca, type TrechoE
  *    pequeno. Existe para o erro de digitacao: quem escreve "dominio
  *    propio" nao casa radical nenhum, e sem isso receberia lista vazia.
  *
+ * Os pesos do indice (`A` titulo do artigo, `B` titulo da secao, `C` corpo)
+ * entram pelo `ts_rank_cd` com os pesos PADRAO do Postgres
+ * (`{0.1, 0.2, 0.4, 1.0}`). Nao e omissao: medi quatro configuracoes contra
+ * as dezesseis perguntas de `tests/integration/artigos-iniciais.test.ts`,
+ * somando a posicao do artigo certo em cada uma. O padrao ficou em 3;
+ * achatar os pesos para aproximar corpo e titulo piorou de forma monotona
+ * (4, 5 e 6). A intuicao de que o titulo pesa demais estava errada, e a
+ * medicao e que fica aqui registrada.
+ *
  * `f_unaccent` dos dois lados: o indice foi gravado sem acento, e a consulta
  * precisa chegar do mesmo jeito. Sem isso "horário" procura `horári` e o
  * texto gravou `horari` -- zero resultados, como foi medido.
