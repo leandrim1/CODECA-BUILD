@@ -95,6 +95,33 @@ na própria tela, que a bola continua com ela depois de ter respondido.
 `primeira_resposta_em` é escrito **uma vez só**: é a medida de quanto alguém
 esperou pela primeira resposta, não pela última.
 
+## A fila de quem atende
+
+`/plataforma/chamados` abre em **Esperando o suporte**, que não é uma situação:
+é a soma de `aberto` e `em_atendimento`, as duas em que a bola está deste
+lado. `aguardando_cliente` fica de fora de propósito — o chamado continua
+aberto, mas não está parado com a equipe, e misturar os dois faz a fila
+parecer maior que o trabalho que há para fazer.
+
+As outras visões são as cinco situações e "todos". Cada uma mostra quantos
+chamados tem, e há teste garantindo que **o número e a lista concordam**: a
+primeira versão mostrava 3 e listava 4, porque o contador somava duas
+situações e o filtro usava três.
+
+### O aviso interno
+
+Quem atende vê, de qualquer tela do painel mestre, quantos chamados esperam o
+suporte — um número ao lado de "Chamados" na barra. Recolhido vira um ponto;
+o texto ("3 esperando o suporte") continua na árvore para quem usa leitor de
+tela.
+
+**Não é notificação ativa**: não sai e-mail nem toca nada, e atualiza ao
+carregar a área, não em tempo real. Um aviso por e-mail seria um modelo novo,
+e os modelos desta plataforma são aprovados um a um pelo dono do produto
+(ver "O que ainda não existe"). Uma consulta em laço para manter o número vivo
+custaria uma viagem ao banco por minuto, em toda aba aberta, para um número
+que muda poucas vezes por dia.
+
 ## Limites
 
 | Ação | Cota | Janela |

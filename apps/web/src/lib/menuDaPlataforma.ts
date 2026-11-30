@@ -1,5 +1,6 @@
 import {
   AppWindow,
+  BookOpen,
   Building2,
   CreditCard,
   FileClock,
@@ -29,6 +30,14 @@ export interface ItemDaPlataforma {
   icon: LucideIcon;
   /** Casa so com o endereco exato -- usado pela raiz, que e prefixo de todos. */
   end?: boolean;
+  /**
+   * Quantos itens esperam alguma coisa nesta tela.
+   *
+   * Preenchido pelo layout, e nao aqui: a lista e dado estatico, e o numero
+   * depende do banco. Zero ou ausente nao desenha nada -- um "0" ao lado do
+   * menu seria ruido permanente.
+   */
+  sinal?: number;
 }
 
 export const MENU_DA_PLATAFORMA: ItemDaPlataforma[] = [
@@ -40,6 +49,7 @@ export const MENU_DA_PLATAFORMA: ItemDaPlataforma[] = [
   { to: '/plataforma/cobranca', label: 'Cobrança', icon: CreditCard },
   { to: '/plataforma/dominios', label: 'Domínios', icon: Globe },
   { to: '/plataforma/chamados', label: 'Chamados', icon: MessageSquare },
+  { to: '/plataforma/base-de-conhecimento', label: 'Base de conhecimento', icon: BookOpen },
   { to: '/plataforma/suporte', label: 'Acesso de suporte', icon: LifeBuoy },
   { to: '/plataforma/auditoria', label: 'Auditoria', icon: FileClock },
 ];

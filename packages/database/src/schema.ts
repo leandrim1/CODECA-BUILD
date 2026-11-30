@@ -25,6 +25,9 @@ import type {
   DeliveryState,
   PlanLimits,
   SocialNetwork,
+  ConversaStatus,
+  SuporteAutor,
+  TrechoCitado,
   TicketAutor,
   TicketCategoria,
   TicketContexto,
@@ -3018,4 +3021,151 @@ export const ticketMessages = pgTable(
     index('ticket_messages_ticket_idx').on(table.ticketId, table.createdAt),
     index('ticket_messages_tenant_idx').on(table.tenantId, table.createdAt.desc()),
   ],
+);
+
+/**
+ * Configuracoes do assistente, editaveis no painel mestre.
+ *
+ * Linha unica (`id` = 1). A CHAVE DA API nao esta aqui, e nao por
+ * esquecimento: ela continua so em variavel de ambiente. Um segredo no banco
+ * apareceria em backup, em dump de depuracao e numa tela de administracao.
+ */
+export const supportSettings = pgTable('support_settings', {
+  id: integer('id').primaryKey().default(1),
+  /** Combina com `SUPORTE_IA_ATIVO` por E: a variavel ainda desliga sozinha. */
+  iaAtiva: boolean('ia_ativa').notNull().default(true),
+  /** Vazio usa `GEMINI_MODEL`. */
+  modelo: text('modelo').notNull().default(''),
+  /** Zero usa `SUPORTE_IA_TIMEOUT_MS`. */
+  timeoutMs: integer('timeout_ms').notNull().default(0),
+  /** Zero usa o padrao da busca. */
+  trechosPorResposta: integer('trechos_por_resposta').notNull().default(0),
+  atualizadoPor: uuid('atualizado_por').references(() => users.id, { onDelete: 'set null' }),
+  createdAt,
+  updatedAt,
+});
+
+/**
+ * Conversa do cliente com o assistente de suporte.
+ *
+ * Separada de `tickets` de proposito: um chamado e um pedido de atendimento,
+ * com numero, situacao e alguem do outro lado. A maioria das conversas
+ * termina sem virar chamado nenhum, e reaproveitar a tabela de chamados
+ * encheria a fila de perguntas ja respondidas.
+ *
+ * A ligacao entre as duas mora em `tickets.conversaId`, e so la.
+ */
+export const supportConversations = pgTable(
+  'support_conversations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    siteId: uuid('site_id').references(() => sites.id, { onDelete: 'set null' }),
+    abertaPor: uuid('aberta_por').references(() => users.id, { onDelete: 'set null' }),
+    /** Derivado da primeira pergunta: e o que a lista mostra. */
+    titulo: text('titulo').notNull().default(''),
+    status: text('status').$type<ConversaStatus>().notNull().default('aberta'),
+    /**
+     * Identificador da ultima interacao no provedor, usado como ATALHO.
+     *
+     * Nunca como fonte: o historico de verdade esta em `support_messages`.
+     * Um provedor que perca ou expire o identificador nao leva junto a
+     * conversa do cliente.
+     */
+    interacaoId: text('interacao_id').notNull().default(''),
+    /** Qual implementacao respondeu. Util quando o provedor muda. */
+    provedor: text('provedor').notNull().default(''),
+    origemUrl: text('origem_url').notNull().default(''),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [index('support_conversations_tenant_idx').on(table.tenantId, table.createdAt.desc())],
+);
+
+/** As mensagens de uma conversa: do cliente, do assistente ou do sistema. */
+export const supportMessages = pgTable(
+  'support_messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    conversaId: uuid('conversa_id')
+      .notNull()
+      .references(() => supportConversations.id, { onDelete: 'cascade' }),
+    /** Repetido da conversa, pelo mesmo motivo de `ticket_messages.tenant_id`. */
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    autor: text('autor').$type<SuporteAutor>().notNull(),
+    corpo: text('corpo').notNull(),
+    /**
+     * Os trechos da base que o assistente recebeu para responder ESTA
+     * mensagem. Sem eles nao da para auditar uma resposta errada: a base
+     * muda, e ninguem saberia se o assistente inventou ou se o artigo dizia
+     * aquilo na epoca.
+     */
+    trechos: jsonb('trechos').$type<TrechoCitado[]>().notNull().default([]),
+    createdAt,
+  },
+  (table) => [
+    index('support_messages_conversa_idx').on(table.conversaId, table.createdAt),
+    index('support_messages_tenant_idx').on(table.tenantId, table.createdAt.desc()),
+  ],
+);
+
+/**
+ * Artigos da base de conhecimento do suporte.
+ *
+ * O assistente so responde a partir daqui. Nasce sempre como RASCUNHO:
+ * os primeiros artigos vem de uma conversao automatica da documentacao do
+ * projeto, e documentacao interna nao e resposta para cliente -- ela cita
+ * arquivo, decisao de arquitetura e caminho de codigo.
+ */
+export const kbArtigos = pgTable(
+  'kb_artigos',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    slug: text('slug').notNull(),
+    titulo: text('titulo').notNull(),
+    /** Markdown: serve a tela de revisao e ao recorte em trechos. */
+    conteudo: text('conteudo').notNull(),
+    categoria: text('categoria').notNull(),
+    publicado: boolean('publicado').notNull().default(false),
+    /** De onde veio: `docs/geo.md`, um chamado, ou vazio se foi escrito a mao. */
+    origem: text('origem').notNull().default(''),
+    origemTicketId: uuid('origem_ticket_id').references(() => tickets.id, { onDelete: 'set null' }),
+    atualizadoPor: uuid('atualizado_por').references(() => users.id, { onDelete: 'set null' }),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [
+    uniqueIndex('kb_artigos_slug_key').on(table.slug),
+    index('kb_artigos_publicado_idx').on(table.publicado, table.categoria),
+  ],
+);
+
+/**
+ * O recorte do artigo em trechos pesquisaveis.
+ *
+ * `busca` e coluna GERADA pelo banco: editar o texto reescreve o indice na
+ * mesma transacao, sem estado para sincronizar. Drizzle nao a declara porque
+ * ninguem escreve nela -- a consulta a usa por SQL cru.
+ */
+export const kbTrechos = pgTable(
+  'kb_trechos',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    artigoId: uuid('artigo_id')
+      .notNull()
+      .references(() => kbArtigos.id, { onDelete: 'cascade' }),
+    ordem: integer('ordem').notNull(),
+    /** O titulo do artigo, repetido aqui para poder pesar no indice de busca. */
+    artigoTitulo: text('artigo_titulo').notNull().default(''),
+    tituloSecao: text('titulo_secao').notNull().default(''),
+    texto: text('texto').notNull(),
+    /** Reservada para um adaptador vetorial futuro. Nula hoje. */
+    embedding: jsonb('embedding').$type<number[] | null>(),
+    createdAt,
+  },
+  (table) => [index('kb_trechos_artigo_idx').on(table.artigoId, table.ordem)],
 );

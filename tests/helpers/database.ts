@@ -1,4 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
+import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
+import { unaccent } from '@electric-sql/pglite/contrib/unaccent';
 import { drizzle } from 'drizzle-orm/pglite';
 import { sql } from 'drizzle-orm';
 import { fileURLToPath } from 'node:url';
@@ -85,8 +87,28 @@ export interface TestDatabase extends DatabaseHandle {
   reset: () => Promise<void>;
 }
 
+/**
+ * Um Postgres em processo com o que as migracoes exigem.
+ *
+ * Existe para nao haver dois jeitos de criar o banco de teste: quem monta um
+ * `new PGlite()` cru perde as extensoes e so descobre quando uma migracao
+ * que depende delas quebra -- longe daqui, em quarenta casos de uma vez.
+ */
+export const novoPGlite = () => new PGlite({ extensions: { unaccent, pg_trgm } });
+
 export async function createTestDatabase(): Promise<TestDatabase> {
-  const client = new PGlite();
+  /*
+    As extensoes entram na CONSTRUCAO, nao numa consulta depois.
+
+    O PGlite so conhece uma extensao de contrib se ela for passada aqui:
+    `CREATE EXTENSION unaccent` sozinho responde "extension is not
+    available", e a migracao da base de conhecimento -- que usa `unaccent`
+    numa coluna gerada -- derrubaria a suite inteira na primeira linha.
+
+    `pg_trgm` acompanha porque a busca usa semelhanca para tolerar erro de
+    digitacao. No Neon as duas sao extensoes padrao; aqui precisam vir junto.
+  */
+  const client = new PGlite({ extensions: { unaccent, pg_trgm } });
   const db = drizzle(client, { schema, casing: 'snake_case' }) as unknown as Database;
   await runMigrations(db, MIGRATIONS_DIR);
   return {

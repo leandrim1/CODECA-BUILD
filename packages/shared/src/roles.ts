@@ -103,6 +103,16 @@ export const PLATFORM_CAPABILITIES = [
   'platform:support:grant',
   /** Ler e atender os chamados abertos pelas empresas. */
   'platform:support:tickets',
+  /**
+   * Escrever a base de conhecimento do suporte.
+   *
+   * Separada de `platform:support:tickets` porque sao trabalhos diferentes:
+   * atender um chamado responde a UMA empresa, e publicar um artigo muda o
+   * que o assistente vai dizer a TODAS. Hoje o papel de administrador da
+   * plataforma tem as duas, mas a distincao fica registrada para o dia em que
+   * existir quem so atende.
+   */
+  'platform:support:base',
 ] as const;
 export type PlatformCapability = (typeof PLATFORM_CAPABILITIES)[number];
 

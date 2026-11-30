@@ -59,8 +59,38 @@ function montar(extra: Partial<Parameters<typeof SidebarPlataforma>[0]> = {}) {
 */
 afterEach(cleanup);
 
+describe('o sinal de chamados esperando', () => {
+  const comSinal = (sinal: number) =>
+    MENU_DA_PLATAFORMA.map((item) =>
+      item.to === '/plataforma/chamados' ? { ...item, sinal } : item,
+    );
+
+  it('mostra o número e diz o que ele significa para quem não vê a tela', () => {
+    montar({ itens: comSinal(3) });
+    const link = screen.getByRole('link', { name: /Chamados/ });
+    expect(link.textContent).toContain('3');
+    // "Chamados, 3" nao diz nada: o numero precisa do que ele conta.
+    expect(link.textContent).toContain('3 esperando o suporte');
+  });
+
+  it('no trilho de ícones vira um ponto, mas o texto continua', () => {
+    montar({ itens: comSinal(3), soIcones: true });
+    const link = screen.getByRole('link', { name: /Chamados/ });
+    // Sem o numero visivel -- nao cabe --, mas com o texto para o leitor.
+    expect(link.textContent).toContain('3 esperando o suporte');
+    expect(link.querySelector('[aria-hidden="true"].rounded-full')).toBeNull();
+  });
+
+  it('não desenha nada quando não há ninguém esperando', () => {
+    montar();
+    const link = screen.getByRole('link', { name: /Chamados/ });
+    // Um "0" permanente ao lado do menu seria ruido, nao informacao.
+    expect(link.textContent).not.toMatch(/esperando/);
+  });
+});
+
 describe('SidebarPlataforma', () => {
-  it('desenha os dez destinos da plataforma, com os enderecos de sempre', () => {
+  it('desenha os onze destinos da plataforma, com os enderecos de sempre', () => {
     montar();
     const links = screen
       .getByRole('navigation', { name: 'Menu da plataforma' })
@@ -76,6 +106,7 @@ describe('SidebarPlataforma', () => {
       // "Chamados" e a fila de atendimento; "Acesso de suporte" e o historico
       // de impersonacao. Nomes parecidos, telas diferentes.
       '/plataforma/chamados',
+      '/plataforma/base-de-conhecimento',
       '/plataforma/suporte',
       '/plataforma/auditoria',
     ]);

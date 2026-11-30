@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, inArray, schema } from '@codeca/database';
 import {
   AppError,
   TICKET_STATUSES_ABERTOS,
+  TICKET_STATUSES_COM_SUPORTE,
   abrirTicketSchema,
   paginate,
   responderTicketSchema,
@@ -44,12 +45,20 @@ export function suporteRoutes() {
     const tenant = c.get('tenant');
     const consulta = parseQuery(c, ticketQuerySchema);
 
+    /*
+      `esperando_suporte` existe para a fila do painel mestre, mas vale aqui
+      tambem: e "o que o suporte ainda nao respondeu", do ponto de vista de
+      quem abriu. O contrato da consulta e um so, e um valor que a tela do
+      cliente ignorasse daria 422 numa requisicao perfeitamente valida.
+    */
     const porSituacao =
       consulta.situacao === 'todos'
         ? undefined
         : consulta.situacao === 'abertos'
           ? inArray(schema.tickets.status, [...TICKET_STATUSES_ABERTOS])
-          : eq(schema.tickets.status, consulta.situacao);
+          : consulta.situacao === 'esperando_suporte'
+            ? inArray(schema.tickets.status, [...TICKET_STATUSES_COM_SUPORTE])
+            : eq(schema.tickets.status, consulta.situacao);
 
     const filtro = porSituacao
       ? and(eq(schema.tickets.tenantId, tenant.tenantId), porSituacao)

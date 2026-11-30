@@ -35,6 +35,16 @@ export const TICKET_STATUS_LABELS: Readonly<Record<TicketStatus, string>> = {
 /** As situacoes em que o chamado ainda espera alguma coisa de alguem. */
 export const TICKET_STATUSES_ABERTOS = ['aberto', 'em_atendimento', 'aguardando_cliente'] as const;
 
+/**
+ * As situacoes em que a bola esta com o SUPORTE.
+ *
+ * Diferente de `ABERTOS`, que inclui `aguardando_cliente`. A distincao nao e
+ * sutileza: a fila de quem atende e "o que esta parado comigo", e um chamado
+ * esperando o cliente responder nao esta. Misturar os dois faz a fila parecer
+ * maior do que o trabalho que ha para fazer.
+ */
+export const TICKET_STATUSES_COM_SUPORTE = ['aberto', 'em_atendimento'] as const;
+
 export function ticketEstaAberto(status: TicketStatus): boolean {
   return (TICKET_STATUSES_ABERTOS as readonly string[]).includes(status);
 }
@@ -153,7 +163,7 @@ export type AtualizarTicketInput = z.infer<typeof atualizarTicketSchema>;
 
 export const ticketQuerySchema = z.object({
   /** `abertos` e o padrao: a caixa de entrada util e a dos que esperam algo. */
-  situacao: z.enum(['abertos', 'todos', ...TICKET_STATUSES]).default('abertos'),
+  situacao: z.enum(['abertos', 'esperando_suporte', 'todos', ...TICKET_STATUSES]).default('abertos'),
   page: z.coerce.number().int().min(1).max(500).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });

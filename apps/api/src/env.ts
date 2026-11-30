@@ -159,6 +159,40 @@ export const envSchema = z.object({
   /** Contato de suporte mostrado nos avisos. Sem ele, a linha e omitida. */
   SUPPORT_EMAIL: tolerant('SUPPORT_EMAIL', z.string().email().optional()),
   /**
+   * Assistente de suporte com IA (ver `docs/suporte-assistente.md`).
+   *
+   * **Nada aqui e obrigatorio.** Sem `GEMINI_API_KEY` o assistente nao
+   * aparece e o suporte segue pelo chamado, que foi feito independente dele
+   * justamente para que a indisponibilidade da IA nunca impeca alguem de
+   * pedir ajuda.
+   *
+   * A chave e EXCLUSIVAMENTE de servidor: nunca em variavel `VITE_*`, nunca
+   * devolvida por rota, nunca em registro. Em producao ela vive nas
+   * Environment Variables da Vercel.
+   */
+  GEMINI_API_KEY: tolerant('GEMINI_API_KEY', z.string().trim().default('')),
+  /** Trocar de modelo nao deve exigir publicacao de codigo. */
+  GEMINI_MODEL: tolerant('GEMINI_MODEL', z.string().trim().default('gemini-3.8-flash')),
+  /**
+   * Desliga o assistente sem remover a chave.
+   *
+   * Ligado por padrao: quem cadastrou a chave quer o assistente. Esta
+   * variavel existe para cortar custo ou isolar um problema sem mexer em
+   * segredo -- apagar a chave e recadastrar depois e pior.
+   */
+  SUPORTE_IA_ATIVO: tolerant(
+    'SUPORTE_IA_ATIVO',
+    z
+      .string()
+      .default('true')
+      .transform((value) => value.trim().toLowerCase() !== 'false'),
+  ),
+  /** Teto de espera pela resposta. Estourado, a tela oferece o chamado. */
+  SUPORTE_IA_TIMEOUT_MS: tolerant(
+    'SUPORTE_IA_TIMEOUT_MS',
+    z.coerce.number().int().min(1000).max(60_000).default(20_000),
+  ),
+  /**
    * Geolocalizacao (ver `docs/geo.md`).
    *
    * Nenhuma delas e obrigatoria: sem nada configurado a plataforma usa

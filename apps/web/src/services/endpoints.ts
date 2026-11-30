@@ -19,7 +19,17 @@ import type {
   SyncSourceView,
   SyncTarget,
 } from '@codeca/shared';
-import type { ChamadoDetalhe, ChamadoResumo } from '../types/index.js';
+import type {
+  ArtigoDetalhe,
+  ArtigoResumo,
+  ArtigoTrecho,
+  ChamadoDetalhe,
+  ChamadoResumo,
+  ConversaDetalhe,
+  ConversaResumo,
+  RespostaDaConversa,
+  TrechoRecuperado,
+} from '../types/index.js';
 import type {
   BannerRecord,
   ConsentRecordRow,
@@ -648,13 +658,97 @@ export const suporteApi = {
 
 /** A fila de atendimento, no painel mestre. */
 export const chamadosDaPlataformaApi = {
+  /**
+   * A fila, com a contagem de cada visao.
+   *
+   * As contagens vem junto da lista, e nao de outra rota: quem atende decide
+   * para onde olhar ao mesmo tempo em que olha, e numeros que chegam depois
+   * fazem a tela pular.
+   */
   listar: (params: Record<string, string | number | undefined> = {}) =>
-    api.get<Paginated<ChamadoResumo>>(`/api/platform/chamados${query(params)}`),
+    api.get<Paginated<ChamadoResumo> & { contagens: Record<string, number> }>(
+      `/api/platform/chamados${query(params)}`,
+    ),
+  /** So os numeros, para o sinal na barra. Leve: e pedido em toda tela. */
+  pendencias: () => api.get<Record<string, number>>('/api/platform/chamados/pendencias'),
   detalhe: (ticketId: string) => api.get<ChamadoDetalhe>(`/api/platform/chamados/${ticketId}`),
   responder: (ticketId: string, corpo: string) =>
     api.post<void>(`/api/platform/chamados/${ticketId}/mensagens`, { corpo }),
   atualizar: (ticketId: string, corpo: { status?: string; prioridade?: string; categoria?: string }) =>
     api.patch<void>(`/api/platform/chamados/${ticketId}`, corpo),
+};
+
+/**
+ * A conversa com o assistente de suporte.
+ *
+ * Tudo passa por `tenantId`: a empresa esta no endereco, e o servidor confere
+ * a participacao de quem esta logado nela.
+ */
+export const conversaApi = {
+  listar: (tenantId: string) =>
+    api.get<{ conversas: ConversaResumo[]; assistenteAtivo: boolean }>(
+      `/api/tenants/${tenantId}/suporte/conversas`,
+    ),
+  detalhe: (tenantId: string, conversaId: string) =>
+    api.get<ConversaDetalhe>(`/api/tenants/${tenantId}/suporte/conversas/${conversaId}`),
+  abrir: (tenantId: string, corpo: { pergunta: string; origemUrl?: string }) =>
+    api.post<RespostaDaConversa & { id: string }>(`/api/tenants/${tenantId}/suporte/conversas`, corpo),
+  perguntar: (tenantId: string, conversaId: string, pergunta: string) =>
+    api.post<RespostaDaConversa>(
+      `/api/tenants/${tenantId}/suporte/conversas/${conversaId}/mensagens`,
+      { pergunta },
+    ),
+  escalar: (tenantId: string, conversaId: string, categoria: string) =>
+    api.post<{ ticketId: string; numero: number }>(
+      `/api/tenants/${tenantId}/suporte/conversas/${conversaId}/escalar`,
+      { categoria },
+    ),
+};
+
+/**
+ * A base de conhecimento, no painel mestre.
+ *
+ * `experimentar` nao e enfeite: e a unica forma de saber se a base RESPONDE,
+ * que e diferente de os artigos existirem. Ela consulta o mesmo caminho que o
+ * assistente vai usar.
+ */
+export const baseDeConhecimentoApi = {
+  listar: (params: Record<string, string | number | undefined> = {}) =>
+    api.get<{ artigos: ArtigoResumo[]; publicados: number; faltamImportar: number }>(
+      `/api/platform/base-de-conhecimento${query(params)}`,
+    ),
+  detalhe: (artigoId: string) =>
+    api.get<ArtigoDetalhe & { trechos: ArtigoTrecho[] }>(`/api/platform/base-de-conhecimento/${artigoId}`),
+  criar: (corpo: { titulo: string; conteudo: string; categoria: string; publicado?: boolean }) =>
+    api.post<{ id: string; slug: string }>('/api/platform/base-de-conhecimento', corpo),
+  alterar: (
+    artigoId: string,
+    corpo: { titulo?: string; conteudo?: string; categoria?: string; publicado?: boolean },
+  ) => api.patch<void>(`/api/platform/base-de-conhecimento/${artigoId}`, corpo),
+  importar: () =>
+    api.post<{ importados: number; jaExistiam: number }>('/api/platform/base-de-conhecimento/importar', {}),
+  /**
+   * As configuracoes do assistente.
+   *
+   * A chave da API nunca vem por aqui -- `temChave` diz apenas se existe uma.
+   */
+  configuracoes: () =>
+    api.get<{
+      guardado: { iaAtiva: boolean; modelo: string; timeoutMs: number; trechosPorResposta: number };
+      efetivo: { ativo: boolean; modelo: string; timeoutMs: number; trechosPorResposta: number };
+      temChave: boolean;
+      ambientePermite: boolean;
+    }>('/api/platform/suporte/configuracoes'),
+  salvarConfiguracoes: (corpo: {
+    iaAtiva: boolean;
+    modelo: string;
+    timeoutMs: number;
+    trechosPorResposta: number;
+  }) => api.put<void>('/api/platform/suporte/configuracoes', corpo),
+  experimentar: (pergunta: string) =>
+    api.get<{ pergunta: string; trechos: TrechoRecuperado[] }>(
+      `/api/platform/base-de-conhecimento/experimentar/consulta${query({ pergunta })}`,
+    ),
 };
 
 export const platformApi = {

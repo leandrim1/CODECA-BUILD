@@ -12,6 +12,7 @@ import {
   type Mailer,
   type MailMessage,
   type MemoryBillingProvider,
+  type ProvedorDeIA,
   type SanitizedOpsEvent,
   type SiteFetcher,
 } from '@codeca/api';
@@ -49,6 +50,14 @@ export interface TestApiOptions {
   siteFetcher?: SiteFetcher;
   /** E-mail alternativo (por exemplo, um que falha). Sem ele, a caixa de saida em memoria. */
   mailer?: Mailer;
+  /**
+   * Assistente de suporte do cenario.
+   *
+   * Sem ele, `null`: a instalacao sem IA, que e o padrao dos testes. Nenhum
+   * teste chama o provedor de verdade -- isso mediria a disponibilidade do
+   * Google, e nao esta plataforma.
+   */
+  assistente?: ProvedorDeIA | null;
 }
 
 /** Uma requisicao que a plataforma enviou ao site do cliente. */
@@ -210,6 +219,8 @@ export async function createTestApi(options: TestApiOptions = {}): Promise<TestA
     mailer,
     blob,
     domains: options.domains ?? createUnconfiguredDomainProvider(),
+    // A fabrica ignora o modelo: o duplo responde o mesmo em qualquer um.
+    assistente: () => options.assistente ?? null,
     billing,
     // Webhooks de saida por padrao; o teste do login com Google injeta o seu.
     fetch: options.fetch ?? webhooks.fetch,
