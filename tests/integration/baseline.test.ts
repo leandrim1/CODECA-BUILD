@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq, schema } from '@codeca/database';
 import { ensureBaselinePlans } from '@codeca/database';
 import { DEFAULT_PLANS, planBillingSchema, planLimitsSchema } from '@codeca/shared';
-import { PGlite } from '@electric-sql/pglite';
+import { novoPGlite } from '../helpers/database.js';
 import { drizzle } from 'drizzle-orm/pglite';
 import { fileURLToPath } from 'node:url';
 import { runMigrations, type Database } from '@codeca/database';
@@ -125,7 +125,7 @@ describe('passo de deploy', () => {
     const migrationsDir = fileURLToPath(
       new URL('../../packages/database/migrations/', import.meta.url),
     );
-    const client = new PGlite();
+    const client = novoPGlite();
     const db = drizzle(client, { schema, casing: 'snake_case' }) as unknown as Database;
 
     try {

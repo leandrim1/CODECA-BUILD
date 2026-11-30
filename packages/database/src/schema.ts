@@ -3019,3 +3019,58 @@ export const ticketMessages = pgTable(
     index('ticket_messages_tenant_idx').on(table.tenantId, table.createdAt.desc()),
   ],
 );
+
+/**
+ * Artigos da base de conhecimento do suporte.
+ *
+ * O assistente so responde a partir daqui. Nasce sempre como RASCUNHO:
+ * os primeiros artigos vem de uma conversao automatica da documentacao do
+ * projeto, e documentacao interna nao e resposta para cliente -- ela cita
+ * arquivo, decisao de arquitetura e caminho de codigo.
+ */
+export const kbArtigos = pgTable(
+  'kb_artigos',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    slug: text('slug').notNull(),
+    titulo: text('titulo').notNull(),
+    /** Markdown: serve a tela de revisao e ao recorte em trechos. */
+    conteudo: text('conteudo').notNull(),
+    categoria: text('categoria').notNull(),
+    publicado: boolean('publicado').notNull().default(false),
+    /** De onde veio: `docs/geo.md`, um chamado, ou vazio se foi escrito a mao. */
+    origem: text('origem').notNull().default(''),
+    origemTicketId: uuid('origem_ticket_id').references(() => tickets.id, { onDelete: 'set null' }),
+    atualizadoPor: uuid('atualizado_por').references(() => users.id, { onDelete: 'set null' }),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [
+    uniqueIndex('kb_artigos_slug_key').on(table.slug),
+    index('kb_artigos_publicado_idx').on(table.publicado, table.categoria),
+  ],
+);
+
+/**
+ * O recorte do artigo em trechos pesquisaveis.
+ *
+ * `busca` e coluna GERADA pelo banco: editar o texto reescreve o indice na
+ * mesma transacao, sem estado para sincronizar. Drizzle nao a declara porque
+ * ninguem escreve nela -- a consulta a usa por SQL cru.
+ */
+export const kbTrechos = pgTable(
+  'kb_trechos',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    artigoId: uuid('artigo_id')
+      .notNull()
+      .references(() => kbArtigos.id, { onDelete: 'cascade' }),
+    ordem: integer('ordem').notNull(),
+    tituloSecao: text('titulo_secao').notNull().default(''),
+    texto: text('texto').notNull(),
+    /** Reservada para um adaptador vetorial futuro. Nula hoje. */
+    embedding: jsonb('embedding').$type<number[] | null>(),
+    createdAt,
+  },
+  (table) => [index('kb_trechos_artigo_idx').on(table.artigoId, table.ordem)],
+);

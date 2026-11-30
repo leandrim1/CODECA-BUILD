@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PGlite } from '@electric-sql/pglite';
+import { novoPGlite } from '../helpers/database.js';
 import { drizzle } from 'drizzle-orm/pglite';
 import { sql } from 'drizzle-orm';
 import { fileURLToPath } from 'node:url';
@@ -68,7 +68,7 @@ const REMOVIDAS = ['pages', 'page_versions', 'navigation_menus', 'redirects', 's
  * a transicao.
  */
 async function bancoAntesDe(alvo: string, tambemAdiadas: readonly string[] = []) {
-  const client = new PGlite();
+  const client = novoPGlite();
   const db = drizzle(client, { schema, casing: 'snake_case' }) as unknown as Database;
   const todas = await readMigrations(MIGRATIONS_DIR);
 
@@ -348,7 +348,7 @@ describe('depoimentos, equipe e FAQ viram modulos', () => {
  */
 describe('atomicidade das migracoes', () => {
   it('uma migracao que falha no meio nao deixa metade aplicada', async () => {
-    const client = new PGlite();
+    const client = novoPGlite();
     const db = drizzle(client, { schema, casing: 'snake_case' }) as unknown as Database;
 
     try {
@@ -391,7 +391,7 @@ describe('atomicidade das migracoes', () => {
    * existiria e o `ADD CONSTRAINT` repetido seria recusado.
    */
   it('depois da falha, a migracao corrigida aplica limpa', async () => {
-    const client = new PGlite();
+    const client = novoPGlite();
     const db = drizzle(client, { schema, casing: 'snake_case' }) as unknown as Database;
 
     try {
@@ -439,7 +439,7 @@ describe('atomicidade das migracoes', () => {
  */
 describe('recuperacao de um banco pela metade', () => {
   it('reaplica 0012 e 0013 sobre o que ja existia, sem erro', async () => {
-    const client = new PGlite();
+    const client = novoPGlite();
     const db = drizzle(client, { schema, casing: 'snake_case' }) as unknown as Database;
 
     try {
@@ -650,7 +650,7 @@ describe('projeto de hospedagem por site', () => {
    * garantir que isso continue assim.
    */
   it('passa pelo executor transacional de verdade', async () => {
-    const client = new PGlite();
+    const client = novoPGlite();
     const db = drizzle(client, { schema, casing: 'snake_case' }) as unknown as Database;
     try {
       const resultado = await runMigrations(db, MIGRATIONS_DIR);
