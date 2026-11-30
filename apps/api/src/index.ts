@@ -150,3 +150,12 @@ export {
   exemptPlanLimits,
 } from './lib/platform-owner.js';
 export { issueApiKey, rotateApiKey, revokeApiKeyById } from './lib/integration/keys.js';
+
+/**
+ * Recuperacao de trechos da base de conhecimento.
+ *
+ * Exportada porque o teste de integracao exercita a BUSCA, nao a rota: o que
+ * precisa de prova e a consulta em portugues, e uma rota no meio so
+ * acrescentaria autenticacao ao que ja e dificil de acertar.
+ */
+export { buscaTextual, provedorDeBusca, type ProvedorDeBusca, type TrechoEncontrado } from './lib/suporte/base/index.js';

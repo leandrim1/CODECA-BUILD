@@ -23,6 +23,11 @@
 
 CREATE EXTENSION IF NOT EXISTS "unaccent";
 --> statement-breakpoint
+-- Semelhanca por trigrama: e ela que salva a busca de quem digita "dominio
+-- propio". Sem trigrama, erro de digitacao nao casa radical nenhum e a
+-- consulta devolve lista vazia.
+CREATE EXTENSION IF NOT EXISTS "pg_trgm";
+--> statement-breakpoint
 
 -- `unaccent()` NAO e imutavel para o Postgres -- ele depende de um dicionario
 -- que pode mudar --, e coluna gerada exige funcao imutavel. Este involucro
