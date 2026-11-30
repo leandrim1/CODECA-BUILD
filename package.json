@@ -30,8 +30,8 @@
   },
   "dependencies": {
     "@codeca/api": "workspace:*",
-    "@vercel/functions": "^3.11.3",
-    "hono": "^4.13.18"
+    "@vercel/functions": "^3.11.4",
+    "hono": "^4.13.23"
   },
   "devDependencies": {
     "@codeca/sdk": "workspace:*",
