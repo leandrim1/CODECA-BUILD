@@ -19,7 +19,14 @@ import type {
   SyncSourceView,
   SyncTarget,
 } from '@codeca/shared';
-import type { ChamadoDetalhe, ChamadoResumo } from '../types/index.js';
+import type {
+  ArtigoDetalhe,
+  ArtigoResumo,
+  ArtigoTrecho,
+  ChamadoDetalhe,
+  ChamadoResumo,
+  TrechoRecuperado,
+} from '../types/index.js';
 import type {
   BannerRecord,
   ConsentRecordRow,
@@ -655,6 +662,34 @@ export const chamadosDaPlataformaApi = {
     api.post<void>(`/api/platform/chamados/${ticketId}/mensagens`, { corpo }),
   atualizar: (ticketId: string, corpo: { status?: string; prioridade?: string; categoria?: string }) =>
     api.patch<void>(`/api/platform/chamados/${ticketId}`, corpo),
+};
+
+/**
+ * A base de conhecimento, no painel mestre.
+ *
+ * `experimentar` nao e enfeite: e a unica forma de saber se a base RESPONDE,
+ * que e diferente de os artigos existirem. Ela consulta o mesmo caminho que o
+ * assistente vai usar.
+ */
+export const baseDeConhecimentoApi = {
+  listar: (params: Record<string, string | number | undefined> = {}) =>
+    api.get<{ artigos: ArtigoResumo[]; publicados: number; faltamImportar: number }>(
+      `/api/platform/base-de-conhecimento${query(params)}`,
+    ),
+  detalhe: (artigoId: string) =>
+    api.get<ArtigoDetalhe & { trechos: ArtigoTrecho[] }>(`/api/platform/base-de-conhecimento/${artigoId}`),
+  criar: (corpo: { titulo: string; conteudo: string; categoria: string; publicado?: boolean }) =>
+    api.post<{ id: string; slug: string }>('/api/platform/base-de-conhecimento', corpo),
+  alterar: (
+    artigoId: string,
+    corpo: { titulo?: string; conteudo?: string; categoria?: string; publicado?: boolean },
+  ) => api.patch<void>(`/api/platform/base-de-conhecimento/${artigoId}`, corpo),
+  importar: () =>
+    api.post<{ importados: number; jaExistiam: number }>('/api/platform/base-de-conhecimento/importar', {}),
+  experimentar: (pergunta: string) =>
+    api.get<{ pergunta: string; trechos: TrechoRecuperado[] }>(
+      `/api/platform/base-de-conhecimento/experimentar/consulta${query({ pergunta })}`,
+    ),
 };
 
 export const platformApi = {

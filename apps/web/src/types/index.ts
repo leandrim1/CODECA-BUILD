@@ -1,6 +1,7 @@
 import type {
   BillingState,
   ChargeState,
+  KbCategoria,
   LeadInterestType,
   LeadStatus,
   TicketAutor,
@@ -841,6 +842,43 @@ export interface ConsentRecordRow {
 }
 
 /** Um chamado de suporte, como a lista o mostra. */
+/** Um artigo da base de conhecimento, na lista do painel mestre. */
+export interface ArtigoResumo {
+  id: string;
+  slug: string;
+  titulo: string;
+  categoria: KbCategoria;
+  publicado: boolean;
+  /** `docs/geo.md`, um chamado, ou vazio se foi escrito a mao. */
+  origem: string;
+  updatedAt: string;
+  /** Quantos trechos pesquisaveis o texto gerou. Um so quase nunca responde. */
+  trechos: number;
+}
+
+export interface ArtigoTrecho {
+  id: string;
+  ordem: number;
+  tituloSecao: string;
+  texto: string;
+}
+
+export interface ArtigoDetalhe extends ArtigoResumo {
+  conteudo: string;
+  trechosDoArtigo: ArtigoTrecho[];
+}
+
+/** O que o assistente receberia para uma pergunta de teste. */
+export interface TrechoRecuperado {
+  artigoId: string;
+  artigoTitulo: string;
+  artigoSlug: string;
+  categoria: KbCategoria;
+  tituloSecao: string;
+  texto: string;
+  pontuacao: number;
+}
+
 export interface ChamadoResumo {
   id: string;
   numero: number;

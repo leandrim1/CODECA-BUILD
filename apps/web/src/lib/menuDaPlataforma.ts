@@ -1,5 +1,6 @@
 import {
   AppWindow,
+  BookOpen,
   Building2,
   CreditCard,
   FileClock,
@@ -40,6 +41,7 @@ export const MENU_DA_PLATAFORMA: ItemDaPlataforma[] = [
   { to: '/plataforma/cobranca', label: 'Cobrança', icon: CreditCard },
   { to: '/plataforma/dominios', label: 'Domínios', icon: Globe },
   { to: '/plataforma/chamados', label: 'Chamados', icon: MessageSquare },
+  { to: '/plataforma/base-de-conhecimento', label: 'Base de conhecimento', icon: BookOpen },
   { to: '/plataforma/suporte', label: 'Acesso de suporte', icon: LifeBuoy },
   { to: '/plataforma/auditoria', label: 'Auditoria', icon: FileClock },
 ];

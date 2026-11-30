@@ -64,6 +64,29 @@ export const artigoSchema = z.object({
 });
 export type ArtigoInput = z.infer<typeof artigoSchema>;
 
+/**
+ * A edicao de um artigo: tudo opcional.
+ *
+ * Nao e `artigoSchema.partial()` por um detalhe que importa: `publicado` tem
+ * `default(false)` no schema de criacao, e `.partial()` preservaria o default,
+ * fazendo um PATCH que nao fala de publicacao DESPUBLICAR o artigo em
+ * silencio. Aqui o campo e opcional de verdade.
+ */
+export const artigoPatchSchema = z
+  .object({
+    titulo: artigoSchema.shape.titulo.optional(),
+    conteudo: artigoSchema.shape.conteudo.optional(),
+    categoria: artigoSchema.shape.categoria.optional(),
+    publicado: z.boolean().optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, 'Nada para alterar.');
+export type ArtigoPatch = z.infer<typeof artigoPatchSchema>;
+
+/** A pergunta de teste da tela de administracao. */
+export const experimentarSchema = z.object({
+  pergunta: z.string().trim().min(3, 'Escreva a pergunta.').max(200),
+});
+
 export const artigoQuerySchema = z.object({
   categoria: z.enum(['todas', ...KB_CATEGORIAS]).default('todas'),
   situacao: z.enum(['todos', 'publicados', 'rascunhos']).default('todos'),

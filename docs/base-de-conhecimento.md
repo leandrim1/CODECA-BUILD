@@ -89,12 +89,38 @@ comentários de `apps/api/src/lib/suporte/base/busca-textual.ts`; o resumo:
   eu posso cadastrar" devolvia seis trechos do artigo de como cadastrar
   produtos e nenhum do artigo de limites, que é quem responde "quantos".
 
-## 5. O que ainda não existe
+## 5. A tela de administração
 
-- **A tela de administração** (`/plataforma/base-de-conhecimento`): criar,
-  editar, publicar, despublicar e importar os doze artigos iniciais para o
-  banco. Até ela existir, os artigos são dado versionado e testado, mas não
-  estão em nenhum banco.
+`/plataforma/base-de-conhecimento`, atrás de `platform:support:base` em toda
+rota. Não há filtro por empresa, e é esse o ponto: a base é da plataforma. O
+que protege é a capacidade e o papel de administrador da plataforma.
+
+| Ação | Comportamento |
+| --- | --- |
+| Importar | Traz os doze artigos iniciais como **rascunho**. Idempotente por slug: rodar duas vezes não duplica, e não sobrescreve o que alguém já editou |
+| Publicar / despublicar | Um interruptor na lista. Rascunho não responde nada |
+| Escrever e editar | Markdown; os títulos `##` definem o corte em trechos |
+| Experimentar | A pergunta do cliente, e os trechos que o assistente receberia |
+
+Três decisões que não são óbvias:
+
+- **Artigo e trechos mudam juntos, em transação.** O conteúdo é a fonte, os
+  trechos são o índice. Gravar um sem o outro deixaria o assistente
+  respondendo a partir da versão anterior do texto, sem nada na tela indicando
+  isso.
+- **O slug não muda quando o título muda.** É o endereço do artigo: o
+  assistente o cita e um chamado pode referenciá-lo. Trocar o endereço porque
+  alguém corrigiu uma palavra quebraria essas referências em silêncio.
+- **"Experimentar" existe porque "os artigos estão escritos" e "os artigos
+  respondem" são coisas diferentes.** Quando nada volta, isso é o resultado:
+  falta artigo publicado, ou falta nele a palavra que o cliente usa.
+
+O painel mestre é sempre claro — o tema escuro é exclusivo de `/painel`,
+porque a barra escura é a identidade que impede confundir a administração da
+plataforma com o painel de um cliente.
+
+## 6. O que ainda não existe
+
 - **O adaptador vetorial.** A coluna `embedding` está reservada e nula. O
   PGlite dos testes não tem `pgvector` (nem como contrib), então um adaptador
   vetorial precisa de outro caminho de teste — não de um `CREATE EXTENSION`

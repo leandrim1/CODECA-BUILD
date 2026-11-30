@@ -76,6 +76,7 @@ const PlatformBillingPage = lazyRoute(['/plataforma/cobranca'], () => import('./
 const PlatformDomainsPage = lazyRoute(['/plataforma/dominios'], () => import('./dashboard/platform/PlatformDomainsPage.js').then((m) => ({ default: m.PlatformDomainsPage })));
 const SuportePage = lazyRoute(['/painel/suporte'], () => import('./dashboard/SuportePage.js').then((m) => ({ default: m.SuportePage })));
 const PlatformChamadosPage = lazyRoute(['/plataforma/chamados'], () => import('./dashboard/platform/PlatformChamadosPage.js').then((m) => ({ default: m.PlatformChamadosPage })));
+const PlatformBasePage = lazyRoute(['/plataforma/base-de-conhecimento'], () => import('./dashboard/platform/PlatformBasePage.js').then((m) => ({ default: m.PlatformBasePage })));
 const PlatformSupportPage = lazyRoute(['/plataforma/suporte'], () => import('./dashboard/platform/PlatformSupportPage.js').then((m) => ({ default: m.PlatformSupportPage })));
 const PlatformAuditPage = lazyRoute(['/plataforma/auditoria'], () => import('./dashboard/platform/PlatformAuditPage.js').then((m) => ({ default: m.PlatformAuditPage })));
 
@@ -287,6 +288,7 @@ export function App() {
             <Route path="cobranca" element={<PlatformBillingPage />} />
             <Route path="dominios" element={<PlatformDomainsPage />} />
             <Route path="chamados" element={<PlatformChamadosPage />} />
+            <Route path="base-de-conhecimento" element={<PlatformBasePage />} />
             <Route path="suporte" element={<PlatformSupportPage />} />
             <Route path="auditoria" element={<PlatformAuditPage />} />
           </Route>
