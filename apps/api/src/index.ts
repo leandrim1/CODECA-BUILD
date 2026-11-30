@@ -159,3 +159,16 @@ export { issueApiKey, rotateApiKey, revokeApiKeyById } from './lib/integration/k
  * acrescentaria autenticacao ao que ja e dificil de acertar.
  */
 export { buscaTextual, provedorDeBusca, type ProvedorDeBusca, type TrechoEncontrado } from './lib/suporte/base/index.js';
+export {
+  ErroDoAssistente,
+  INSTRUCAO,
+  SEM_RESPOSTA_NA_BASE,
+  montarEntrada,
+  provedorGemini,
+  provedorDeIA,
+  traduzirFalha,
+  type ClienteDeInteracoes,
+  type PedidoDeResposta,
+  type ProvedorDeIA,
+  type RespostaDoAssistente,
+} from './lib/suporte/ia/index.js';

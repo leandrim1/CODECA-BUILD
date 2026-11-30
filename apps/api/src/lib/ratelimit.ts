@@ -108,6 +108,15 @@ export const RATE_LIMITS = {
   */
   suporteAbertura: { action: 'suporte_abertura', limit: 10, windowSeconds: 3600 },
   suporteMensagem: { action: 'suporte_mensagem', limit: 60, windowSeconds: 3600 },
+  /*
+    Perguntas ao assistente, por EMPRESA.
+
+    Mais apertada que a de mensagem em chamado porque cada pergunta custa uma
+    chamada paga a um terceiro -- e porque um laco na tela do cliente viraria
+    conta no fim do mes. Quarenta por hora e folgado para uma pessoa com
+    duvida e curto para um botao em repeticao.
+  */
+  suporteAssistente: { action: 'suporte_assistente', limit: 40, windowSeconds: 3600 },
 } as const satisfies Record<string, RateLimitRule>;
 
 export interface RateLimitResult {

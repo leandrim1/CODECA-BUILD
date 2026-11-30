@@ -8,6 +8,7 @@ import { createMonitor, type Monitor } from './lib/ops/monitor.js';
 import { setExemptTenants } from './lib/platform-owner.js';
 import { createBillingProvider, type BillingProvider } from './lib/validapay/provider.js';
 import { createSiteFetcher, type SiteFetcher } from './lib/import/fetcher.js';
+import { provedorDeIA, type ProvedorDeIA } from './lib/suporte/ia/index.js';
 import { createRendererFromEnv, type PageRenderer } from './lib/import/renderer.js';
 
 /**
@@ -58,6 +59,19 @@ export interface AppContext {
   /** Registro de falhas operacionais e alertas. Ver `lib/ops/monitor.ts`. */
   monitor: Monitor;
   /**
+   * O assistente de suporte, ou `null` quando nao ha chave configurada.
+   *
+   * Entra pelo contexto como toda peca que fala com o mundo externo, e pelo
+   * mesmo motivo: o teste precisa de um assistente que responda sem rede. Um
+   * teste que chamasse o provedor de verdade mediria a disponibilidade do
+   * Google, e nao o comportamento desta plataforma.
+   *
+   * `null` nao e falha: e a instalacao sem IA, em que o suporte segue pelo
+   * chamado. A conversa sabe disso e ja oferece o chamado, em vez de fazer a
+   * pessoa esperar por um erro.
+   */
+  assistente: ProvedorDeIA | null;
+  /**
    * Agenda trabalho que continua depois de a resposta sair.
    *
    * Em funcao serverless, uma promessa solta depois da resposta pode ser
@@ -83,6 +97,7 @@ export interface CreateContextOptions {
   siteFetcher?: SiteFetcher;
   renderer?: PageRenderer;
   monitor?: Monitor;
+  assistente?: ProvedorDeIA | null;
   background?: (task: Promise<unknown>) => void;
 }
 
@@ -127,6 +142,7 @@ export function createContext(options: CreateContextOptions = {}): AppContext {
     ),
     db,
     blob: options.blob ?? createBlobStorage(env),
+    assistente: options.assistente !== undefined ? options.assistente : provedorDeIA(env),
     domains: options.domains ?? createDomainProvider(env),
     mailer: monitoredMailer(mailer, monitor),
     billing: options.billing ?? createBillingProvider(env),

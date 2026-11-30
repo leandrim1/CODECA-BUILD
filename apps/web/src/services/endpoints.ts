@@ -25,6 +25,9 @@ import type {
   ArtigoTrecho,
   ChamadoDetalhe,
   ChamadoResumo,
+  ConversaDetalhe,
+  ConversaResumo,
+  RespostaDaConversa,
   TrechoRecuperado,
 } from '../types/index.js';
 import type {
@@ -662,6 +665,33 @@ export const chamadosDaPlataformaApi = {
     api.post<void>(`/api/platform/chamados/${ticketId}/mensagens`, { corpo }),
   atualizar: (ticketId: string, corpo: { status?: string; prioridade?: string; categoria?: string }) =>
     api.patch<void>(`/api/platform/chamados/${ticketId}`, corpo),
+};
+
+/**
+ * A conversa com o assistente de suporte.
+ *
+ * Tudo passa por `tenantId`: a empresa esta no endereco, e o servidor confere
+ * a participacao de quem esta logado nela.
+ */
+export const conversaApi = {
+  listar: (tenantId: string) =>
+    api.get<{ conversas: ConversaResumo[]; assistenteAtivo: boolean }>(
+      `/api/tenants/${tenantId}/suporte/conversas`,
+    ),
+  detalhe: (tenantId: string, conversaId: string) =>
+    api.get<ConversaDetalhe>(`/api/tenants/${tenantId}/suporte/conversas/${conversaId}`),
+  abrir: (tenantId: string, corpo: { pergunta: string; origemUrl?: string }) =>
+    api.post<RespostaDaConversa & { id: string }>(`/api/tenants/${tenantId}/suporte/conversas`, corpo),
+  perguntar: (tenantId: string, conversaId: string, pergunta: string) =>
+    api.post<RespostaDaConversa>(
+      `/api/tenants/${tenantId}/suporte/conversas/${conversaId}/mensagens`,
+      { pergunta },
+    ),
+  escalar: (tenantId: string, conversaId: string, categoria: string) =>
+    api.post<{ ticketId: string; numero: number }>(
+      `/api/tenants/${tenantId}/suporte/conversas/${conversaId}/escalar`,
+      { categoria },
+    ),
 };
 
 /**

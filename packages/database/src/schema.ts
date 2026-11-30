@@ -25,6 +25,9 @@ import type {
   DeliveryState,
   PlanLimits,
   SocialNetwork,
+  ConversaStatus,
+  SuporteAutor,
+  TrechoCitado,
   TicketAutor,
   TicketCategoria,
   TicketContexto,
@@ -3017,6 +3020,74 @@ export const ticketMessages = pgTable(
   (table) => [
     index('ticket_messages_ticket_idx').on(table.ticketId, table.createdAt),
     index('ticket_messages_tenant_idx').on(table.tenantId, table.createdAt.desc()),
+  ],
+);
+
+/**
+ * Conversa do cliente com o assistente de suporte.
+ *
+ * Separada de `tickets` de proposito: um chamado e um pedido de atendimento,
+ * com numero, situacao e alguem do outro lado. A maioria das conversas
+ * termina sem virar chamado nenhum, e reaproveitar a tabela de chamados
+ * encheria a fila de perguntas ja respondidas.
+ *
+ * A ligacao entre as duas mora em `tickets.conversaId`, e so la.
+ */
+export const supportConversations = pgTable(
+  'support_conversations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    siteId: uuid('site_id').references(() => sites.id, { onDelete: 'set null' }),
+    abertaPor: uuid('aberta_por').references(() => users.id, { onDelete: 'set null' }),
+    /** Derivado da primeira pergunta: e o que a lista mostra. */
+    titulo: text('titulo').notNull().default(''),
+    status: text('status').$type<ConversaStatus>().notNull().default('aberta'),
+    /**
+     * Identificador da ultima interacao no provedor, usado como ATALHO.
+     *
+     * Nunca como fonte: o historico de verdade esta em `support_messages`.
+     * Um provedor que perca ou expire o identificador nao leva junto a
+     * conversa do cliente.
+     */
+    interacaoId: text('interacao_id').notNull().default(''),
+    /** Qual implementacao respondeu. Util quando o provedor muda. */
+    provedor: text('provedor').notNull().default(''),
+    origemUrl: text('origem_url').notNull().default(''),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [index('support_conversations_tenant_idx').on(table.tenantId, table.createdAt.desc())],
+);
+
+/** As mensagens de uma conversa: do cliente, do assistente ou do sistema. */
+export const supportMessages = pgTable(
+  'support_messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    conversaId: uuid('conversa_id')
+      .notNull()
+      .references(() => supportConversations.id, { onDelete: 'cascade' }),
+    /** Repetido da conversa, pelo mesmo motivo de `ticket_messages.tenant_id`. */
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    autor: text('autor').$type<SuporteAutor>().notNull(),
+    corpo: text('corpo').notNull(),
+    /**
+     * Os trechos da base que o assistente recebeu para responder ESTA
+     * mensagem. Sem eles nao da para auditar uma resposta errada: a base
+     * muda, e ninguem saberia se o assistente inventou ou se o artigo dizia
+     * aquilo na epoca.
+     */
+    trechos: jsonb('trechos').$type<TrechoCitado[]>().notNull().default([]),
+    createdAt,
+  },
+  (table) => [
+    index('support_messages_conversa_idx').on(table.conversaId, table.createdAt),
+    index('support_messages_tenant_idx').on(table.tenantId, table.createdAt.desc()),
   ],
 );
 

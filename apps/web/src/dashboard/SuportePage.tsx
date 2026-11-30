@@ -25,6 +25,7 @@ import {
   FORM_GRID_CLASSES,
   FORM_SPAN_FULL,
   PageHeader,
+  SegmentedControl,
   Select,
   TextArea,
   TextInput,
@@ -35,18 +36,20 @@ import { useTenantId } from '../hooks/useAuth.js';
 import { useMutation, useResource } from '../hooks/useResource.js';
 import { suporteApi } from '../services/endpoints.js';
 import { ResourcePanel } from '../components/ResourcePanel.js';
+import { ConversaDeSuporte } from './suporte/ConversaDeSuporte.js';
 import type { ChamadoResumo } from '../types/index.js';
 
 /**
- * Suporte: abrir e acompanhar chamados.
+ * Suporte: conversa primeiro, chamados ao lado.
  *
- * Substitui o `mailto:` que havia no menu da conta. Um endereco de e-mail nao
- * tem situacao e nao deixa quem pediu ajuda saber se alguem leu -- aqui o
- * chamado tem numero, situacao e a conversa inteira na tela.
+ * A tela abre na CONVERSA, e nao num formulario: quem precisa de ajuda quer
+ * perguntar, nao preencher assunto, categoria e descricao antes de saber se a
+ * duvida tem resposta pronta.
  *
- * NAO depende do assistente de IA. Quando ele existir, entra como um atalho
- * ANTES desta tela; se estiver fora do ar, esta tela continua sendo o caminho
- * inteiro.
+ * Os chamados continuam inteiros na segunda aba, e por um motivo que nao e
+ * organizacao: eles sao o caminho que funciona quando o assistente nao
+ * funciona. Quem ja tem chamado aberto chega aqui para acompanhar, e nao para
+ * conversar -- a aba tem que estar a um clique, sempre.
  */
 
 const TOM_DA_SITUACAO: Record<TicketStatus, 'neutral' | 'warning' | 'success' | 'info'> = {
@@ -59,6 +62,7 @@ const TOM_DA_SITUACAO: Record<TicketStatus, 'neutral' | 'warning' | 'success' | 
 
 export function SuportePage() {
   const tenantId = useTenantId();
+  const [aba, setAba] = useState<'conversa' | 'chamados'>('conversa');
   const [situacao, setSituacao] = useState<'abertos' | 'todos'>('abertos');
   const [abrindo, setAbrindo] = useState(false);
   const [selecionado, setSelecionado] = useState<string | null>(null);
@@ -69,14 +73,33 @@ export function SuportePage() {
     [tenantId, situacao],
   );
 
+  /** Abre o chamado na aba dele: veio da conversa que acabou de escalar. */
+  const verChamado = (ticketId: string) => {
+    setSelecionado(ticketId);
+    setAba('chamados');
+    lista.reload();
+  };
+
   return (
     <div className="panel-shell grid gap-6">
       <PageHeader
         title="Suporte"
-        description="Abra um chamado e acompanhe a resposta aqui mesmo, sem sair do painel."
+        description="Converse com o assistente ou fale com uma pessoa. Tudo fica registrado aqui."
       />
 
-      {selecionado ? (
+      <SegmentedControl
+        label="Como você quer ser atendido"
+        value={aba}
+        onChange={(valor) => setAba(valor as 'conversa' | 'chamados')}
+        options={[
+          { value: 'conversa', label: 'Conversa' },
+          { value: 'chamados', label: 'Meus chamados' },
+        ]}
+      />
+
+      {aba === 'conversa' ? (
+        <ConversaDeSuporte aoVerChamado={verChamado} />
+      ) : selecionado ? (
         <Chamado
           ticketId={selecionado}
           aoVoltar={() => {
