@@ -261,7 +261,13 @@ export function App() {
             <Route path="estatisticas" element={<AnalyticsPage />} />
             <Route path="dominio" element={<DomainsPage />} />
             {/* Gestao de acessos ao painel, nao a equipe exibida no site. */}
+            {/*
+              A conversa entra no endereco para sobreviver ao F5: sem isso,
+              atualizar a pagina no meio de um atendimento joga o cliente de
+              volta para a tela inicial, e ele acha que perdeu a conversa.
+            */}
             <Route path="suporte" element={<SuportePage />} />
+            <Route path="suporte/:conversaId" element={<SuportePage />} />
             <Route path="usuarios" element={<UsersPage />} />
             <Route path="plano" element={<BillingPage />} />
             <Route path="empresa" element={<CompanyPage />} />

@@ -149,7 +149,13 @@ export function platformChamadosRoutes() {
     const entrada = await parseJsonBody(c, responderTicketSchema);
 
     const [chamado] = await ctx.db
-      .select({ id: schema.tickets.id, tenantId: schema.tickets.tenantId, status: schema.tickets.status, primeira: schema.tickets.primeiraRespostaEm })
+      .select({
+        id: schema.tickets.id,
+        tenantId: schema.tickets.tenantId,
+        status: schema.tickets.status,
+        primeira: schema.tickets.primeiraRespostaEm,
+        conversaId: schema.tickets.conversaId,
+      })
       .from(schema.tickets)
       .where(eq(schema.tickets.id, ticketId))
       .limit(1);
@@ -163,6 +169,38 @@ export function platformChamadosRoutes() {
       body: entrada.corpo,
       createdAt: ctx.now(),
     });
+
+    /*
+      A resposta volta para a CONVERSA do cliente, quando ela existe.
+
+      E o ponto do atendimento em dois modos: quem pediu ajuda continua
+      olhando o mesmo lugar onde perguntou, e nao precisa descobrir que a
+      resposta foi parar noutra tela. A mensagem entra com autor `suporte`,
+      que a tela identifica como gente -- nunca como o assistente.
+
+      Falhar aqui nao pode derrubar a resposta: ela ja esta gravada no
+      chamado, que e o registro oficial do atendimento.
+    */
+    if (chamado.conversaId) {
+      await ctx.db
+        .insert(schema.supportMessages)
+        .values({
+          conversaId: chamado.conversaId,
+          tenantId: chamado.tenantId,
+          autor: 'suporte',
+          corpo: entrada.corpo,
+          createdAt: ctx.now(),
+        })
+        .then(() =>
+          ctx.db
+            .update(schema.supportConversations)
+            .set({ status: 'respondida', updatedAt: ctx.now() })
+            .where(eq(schema.supportConversations.id, chamado.conversaId!)),
+        )
+        .catch((erro: unknown) => {
+          console.error('[suporte] resposta não chegou à conversa:', erro);
+        });
+    }
 
     /*
       Responder passa a vez ao cliente -- e, na primeira vez, marca quando o

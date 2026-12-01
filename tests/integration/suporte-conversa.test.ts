@@ -397,6 +397,157 @@ describe('sem assistente nenhum', () => {
   });
 });
 
+describe('a conversa continua quando uma pessoa entra', () => {
+  let admin: RegisteredAccount;
+
+  beforeAll(async () => {
+    api = await createTestApi({ assistente: assistenteFalso() });
+  });
+  afterAll(async () => {
+    await api.close();
+  });
+  beforeEach(async () => {
+    await api.reset();
+    recebidos.length = 0;
+    await publicarBase(api);
+    admin = await registerAccount(api, { email: 'admin@codeca.test', companyName: 'Plataforma' });
+    await api.db
+      .update(schema.users)
+      .set({ platformRole: 'platform_admin' })
+      .where(eq(schema.users.id, admin.userId));
+    ({ a: alpha, b: beta } = await prepararContas(api));
+  });
+
+  /** Conversa escalada, com o chamado criado. Devolve os dois identificadores. */
+  async function escalada() {
+    const criada = await alpha.client.post(rota(alpha), { pergunta: PERGUNTA });
+    const r = await alpha.client.post(rota(alpha, `/${criada.body.id}/escalar`), {
+      categoria: 'site',
+      motivo: 'nao_resolveu',
+    });
+    return { conversaId: criada.body.id as string, ticketId: r.body.ticketId as string };
+  }
+
+  it('a resposta do suporte aparece NA CONVERSA, não em outra tela', async () => {
+    const { conversaId, ticketId } = await escalada();
+
+    await admin.client.post(`/api/platform/chamados/${ticketId}/mensagens`, {
+      corpo: 'Olhei o seu site: o horário estava salvo, mas o módulo estava desligado. Já pode conferir.',
+    });
+
+    const detalhe = await alpha.client.get(rota(alpha, `/${conversaId}`));
+    const ultima = detalhe.body.mensagens.at(-1);
+    expect(ultima.autor).toBe('suporte');
+    expect(ultima.corpo).toMatch(/o módulo estava desligado/);
+    expect(detalhe.body.status).toBe('respondida');
+  });
+
+  it('o cliente responde na conversa e a mensagem chega ao chamado', async () => {
+    const { conversaId, ticketId } = await escalada();
+    await admin.client.post(`/api/platform/chamados/${ticketId}/mensagens`, {
+      corpo: 'Dei uma olhada aqui e o horário está salvo. Pode conferir na tela de contato, por favor?',
+    });
+
+    const resposta = await alpha.client.post(rota(alpha, `/${conversaId}/mensagens`), {
+      pergunta: 'confirmei aqui, resolveu. obrigado!',
+    });
+    expect(resposta.status).toBe(200);
+
+    // Quem atende le no chamado, sem ninguem copiar nada.
+    const chamado = await admin.client.get(`/api/platform/chamados/${ticketId}`);
+    expect(chamado.body.mensagens.at(-1).body).toMatch(/resolveu/);
+    // E a vez volta para o suporte.
+    expect(chamado.body.status).toBe('em_atendimento');
+  });
+
+  it('com uma pessoa no caso, o assistente NÃO é chamado', async () => {
+    const { conversaId } = await escalada();
+    recebidos.length = 0;
+
+    await alpha.client.post(rota(alpha, `/${conversaId}/mensagens`), {
+      pergunta: 'e como mudo o horário de atendimento mesmo?',
+    });
+
+    // Responder por cima de quem ja esta no caso seria o assistente falando
+    // no lugar da pessoa, e o cliente nao saberia qual resposta vale.
+    expect(recebidos).toHaveLength(0);
+  });
+
+  it('o que a pessoa escreveu não entra no prompt do modelo', async () => {
+    const { conversaId, ticketId } = await escalada();
+    await admin.client.post(`/api/platform/chamados/${ticketId}/mensagens`, {
+      corpo: 'Liberei uma exceção no seu plano por esta semana.',
+    });
+
+    // A conversa volta para o assistente so numa conversa nova; aqui o que
+    // se verifica e que a fala da pessoa nunca foi oferecida ao modelo.
+    recebidos.length = 0;
+    const outra = await alpha.client.post(rota(alpha), { pergunta: PERGUNTA });
+    expect(outra.status).toBe(201);
+    for (const pedido of recebidos) {
+      expect(pedido.entrada).not.toMatch(/Liberei uma exceção/);
+    }
+  });
+
+  it('grava o motivo pelo qual o cliente pediu uma pessoa', async () => {
+    const { conversaId } = await escalada();
+    const [linha] = await api.db
+      .select({ motivo: schema.supportConversations.motivoDaEscalada })
+      .from(schema.supportConversations)
+      .where(eq(schema.supportConversations.id, conversaId));
+    expect(linha!.motivo).toBe('nao_resolveu');
+  });
+});
+
+describe('excluir uma conversa', () => {
+  beforeAll(async () => {
+    api = await createTestApi({ assistente: assistenteFalso() });
+  });
+  afterAll(async () => {
+    await api.close();
+  });
+  beforeEach(async () => {
+    await api.reset();
+    await publicarBase(api);
+    ({ a: alpha, b: beta } = await prepararContas(api));
+  });
+
+  it('some da lista, com as mensagens', async () => {
+    const criada = await alpha.client.post(rota(alpha), { pergunta: PERGUNTA });
+    expect((await alpha.client.delete(rota(alpha, `/${criada.body.id}`))).status).toBe(204);
+
+    expect((await alpha.client.get(rota(alpha))).body.conversas).toHaveLength(0);
+    expect((await alpha.client.get(rota(alpha, `/${criada.body.id}`))).status).toBe(404);
+  });
+
+  it('NÃO leva o chamado junto', async () => {
+    /*
+      O chamado e o registro do atendimento e pode estar em andamento. Apagar
+      a conversa levando-o junto deixaria quem atende sem o caso no meio da
+      conversa.
+    */
+    const criada = await alpha.client.post(rota(alpha), { pergunta: PERGUNTA });
+    const escalou = await alpha.client.post(rota(alpha, `/${criada.body.id}/escalar`), {
+      categoria: 'site',
+      motivo: 'quero_pessoa',
+    });
+
+    await alpha.client.delete(rota(alpha, `/${criada.body.id}`));
+
+    const chamado = await alpha.client.get(
+      `/api/tenants/${alpha.tenantId}/suporte/chamados/${escalou.body.ticketId}`,
+    );
+    expect(chamado.status).toBe(200);
+    expect(chamado.body.numero).toBe(1);
+  });
+
+  it('não dá para excluir a conversa de outra empresa', async () => {
+    const criada = await alpha.client.post(rota(alpha), { pergunta: PERGUNTA });
+    expect((await beta.client.delete(rota(beta, `/${criada.body.id}`))).status).toBe(404);
+    expect((await alpha.client.get(rota(alpha, `/${criada.body.id}`))).status).toBe(200);
+  });
+});
+
 describe('virar chamado', () => {
   beforeAll(async () => {
     api = await createTestApi({ assistente: assistenteFalso() });
@@ -426,19 +577,44 @@ describe('virar chamado', () => {
     expect(chamado.body.mensagens[0].body).toContain('Assistente:');
   });
 
-  it('marca a conversa e aponta o chamado', async () => {
+  it('marca a conversa como aguardando o suporte e aponta o chamado', async () => {
     const criada = await alpha.client.post(rota(alpha), { pergunta: PERGUNTA });
     await alpha.client.post(rota(alpha, `/${criada.body.id}/escalar`), { categoria: 'site' });
 
     const detalhe = await alpha.client.get(rota(alpha, `/${criada.body.id}`));
-    expect(detalhe.body.status).toBe('escalada');
+    expect(detalhe.body.status).toBe('aguardando_humano');
     expect(detalhe.body.chamado.numero).toBe(1);
-    expect(detalhe.body.mensagens.at(-1).corpo).toMatch(/virou o chamado 1/);
+    // A conversa NAO termina aqui: a resposta vem para este mesmo lugar.
+    expect(detalhe.body.mensagens.at(-1).corpo).toMatch(/aparece aqui mesmo/);
   });
 
-  it('a conversa escalada não aceita mais perguntas', async () => {
+  it('a conversa escalada CONTINUA aceitando mensagens', async () => {
+    /*
+      Era 409 ate o redesenho: escalar encerrava a conversa e mandava o
+      cliente para outra tela. Agora a conversa muda de modo, e escrever de
+      novo e o comportamento certo -- a mensagem vai para o chamado.
+    */
     const criada = await alpha.client.post(rota(alpha), { pergunta: PERGUNTA });
     await alpha.client.post(rota(alpha, `/${criada.body.id}/escalar`), { categoria: 'site' });
+
+    const tentativa = await alpha.client.post(rota(alpha, `/${criada.body.id}/mensagens`), {
+      pergunta: 'esqueci de dizer: acontece só no celular',
+    });
+    expect(tentativa.status).toBe(200);
+
+    // A ultima mensagem gravada e a do cliente: o "mensagem enviada" e um
+    // recado da tela, e nao vira registro na conversa.
+    const detalhe = await alpha.client.get(rota(alpha, `/${criada.body.id}`));
+    expect(detalhe.body.mensagens.at(-1).corpo).toMatch(/só no celular/);
+    expect(detalhe.body.mensagens.at(-1).autor).toBe('cliente');
+  });
+
+  it('a conversa encerrada não aceita mensagem', async () => {
+    const criada = await alpha.client.post(rota(alpha), { pergunta: PERGUNTA });
+    await api.db
+      .update(schema.supportConversations)
+      .set({ status: 'encerrada' })
+      .where(eq(schema.supportConversations.id, criada.body.id as string));
 
     const tentativa = await alpha.client.post(rota(alpha, `/${criada.body.id}/mensagens`), {
       pergunta: 'mais uma coisa',

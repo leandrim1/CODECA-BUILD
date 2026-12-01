@@ -108,6 +108,13 @@ describe('as regras que a especificacao exige', () => {
     expect(INSTRUCAO).toMatch(/não prometa que alguém vai responder em determinado prazo/);
   });
 
+  it('manda escrever sem marcação', () => {
+    // A base e markdown e o modelo tende a espelhar o estilo: na conferencia
+    // a resposta chegou com `**Site -> Contato**` e a tela mostrou os
+    // asteriscos. A tela ainda limpa o que escapar, mas pedir e mais barato.
+    expect(INSTRUCAO).toMatch(/Texto simples, sem marcacao/);
+  });
+
   it('define o tom: educado, claro e profissional', () => {
     expect(INSTRUCAO).toMatch(/Educado, claro e profissional/);
   });

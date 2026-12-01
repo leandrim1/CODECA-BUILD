@@ -3067,6 +3067,8 @@ export const supportConversations = pgTable(
     /** Derivado da primeira pergunta: e o que a lista mostra. */
     titulo: text('titulo').notNull().default(''),
     status: text('status').$type<ConversaStatus>().notNull().default('aberta'),
+    /** Por que a conversa saiu do assistente. Vazio enquanto nao saiu. */
+    motivoDaEscalada: text('motivo_da_escalada').notNull().default(''),
     /**
      * Identificador da ultima interacao no provedor, usado como ATALHO.
      *

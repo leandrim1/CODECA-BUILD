@@ -864,6 +864,8 @@ export interface ConversaMensagem {
 }
 
 export interface ConversaDetalhe extends ConversaResumo {
+  /** Por que o cliente pediu uma pessoa. Vazio enquanto não pediu. */
+  motivoDaEscalada?: string;
   mensagens: ConversaMensagem[];
   /** O chamado que nasceu desta conversa, quando houver. */
   chamado: { id: string; numero: number } | null;

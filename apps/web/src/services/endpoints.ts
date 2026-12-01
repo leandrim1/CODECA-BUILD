@@ -698,11 +698,13 @@ export const conversaApi = {
       `/api/tenants/${tenantId}/suporte/conversas/${conversaId}/mensagens`,
       { pergunta },
     ),
-  escalar: (tenantId: string, conversaId: string, categoria: string) =>
+  escalar: (tenantId: string, conversaId: string, corpo: { categoria: string; motivo: string }) =>
     api.post<{ ticketId: string; numero: number }>(
       `/api/tenants/${tenantId}/suporte/conversas/${conversaId}/escalar`,
-      { categoria },
+      corpo,
     ),
+  excluir: (tenantId: string, conversaId: string) =>
+    api.delete<void>(`/api/tenants/${tenantId}/suporte/conversas/${conversaId}`),
 };
 
 /**
