@@ -104,12 +104,55 @@ export function buscaTextual(db: Database): ProvedorDeBusca {
  * portugues ("de", "no", "um") e, em OU, puxariam qualquer artigo para
  * dentro do resultado.
  */
+/**
+ * Palavras que, NESTA base, nao distinguem nada.
+ *
+ * A base inteira fala de um produto so: "site", "painel" e "plataforma"
+ * aparecem em quase todo artigo. Numa consulta em OU, elas puxam para cima
+ * justamente os artigos mais compridos, e enterram a palavra rara que de
+ * fato responde -- medido: "como coloco os medicos no site" devolvia os
+ * artigos de importacao e de dominio, porque repetem "site" muitas vezes,
+ * enquanto o artigo de equipe, que tem "medicos" no titulo da secao, ficava
+ * de fora.
+ *
+ * Nao sao as palavras vazias do portugues (dessas o proprio Postgres cuida):
+ * sao as vazias DESTE assunto. A lista e curta de proposito, e so entra aqui
+ * palavra que aparece em quase todos os artigos.
+ */
+const SEM_SINAL_NESTA_BASE = new Set([
+  // O assunto da base inteira.
+  'site',
+  'painel',
+  'plataforma',
+  'codeca',
+  'build',
+  /*
+    Interrogativos.
+
+    Nao sao palavras vazias do portugues -- o dicionario do Postgres as
+    mantem --, mas sao as mais daninhas aqui: quase todo artigo se chama
+    "Como ..." ou "Onde ...", entao "como" e "onde" casam com o TITULO de
+    tudo, com o maior peso do indice. Medido: "onde vejo quem preencheu o
+    formulario" devolvia o artigo de configuracoes da empresa, cujo titulo
+    comeca com "Onde", e o artigo de interessados -- que casa "formulario"
+    e "preencheu" -- nao entrava nem nos oito primeiros.
+
+    `quantos` fica de FORA desta lista de proposito: ele aparece em um
+    titulo so, e e justamente o que distingue a pergunta sobre limite.
+  */
+  'como',
+  'onde',
+  'quem',
+  'qual',
+  'quais',
+]);
+
 export function consultaEmOu(texto: string): string {
   const palavras = texto
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .split(' ')
-    .filter((p) => p.length > 2);
+    .filter((p) => p.length > 2 && !SEM_SINAL_NESTA_BASE.has(p));
   // Sem nenhuma palavra util, tenta com as curtas antes de desistir: uma
   // busca por "ssl" ou "dns" e legitima.
   const uteis = palavras.length > 0

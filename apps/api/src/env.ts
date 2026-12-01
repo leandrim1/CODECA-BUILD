@@ -187,10 +187,18 @@ export const envSchema = z.object({
       .default('true')
       .transform((value) => value.trim().toLowerCase() !== 'false'),
   ),
-  /** Teto de espera pela resposta. Estourado, a tela oferece o chamado. */
+  /**
+   * Teto de espera pela resposta. Estourado, a tela oferece o chamado.
+   *
+   * Quinze segundos: acima disso quem escreveu ja acha que travou, e esperar
+   * mais nao melhora a resposta -- so adia a oferta de falar com uma pessoa,
+   * que e o que resolve. Era vinte, e foi reduzido com a configuracao do
+   * assistente; quem tiver outro valor guardado no painel mestre continua
+   * com o dele, porque o banco vence o ambiente.
+   */
   SUPORTE_IA_TIMEOUT_MS: tolerant(
     'SUPORTE_IA_TIMEOUT_MS',
-    z.coerce.number().int().min(1000).max(60_000).default(20_000),
+    z.coerce.number().int().min(1000).max(60_000).default(15_000),
   ),
   /**
    * Geolocalizacao (ver `docs/geo.md`).

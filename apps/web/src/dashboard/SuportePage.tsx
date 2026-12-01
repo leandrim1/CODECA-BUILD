@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
 import { LifeBuoy, MessageSquarePlus, Send } from 'lucide-react';
 import {
   TICKET_ASSUNTO_MAX,
@@ -62,6 +62,11 @@ const TOM_DA_SITUACAO: Record<TicketStatus, 'neutral' | 'warning' | 'success' | 
 
 export function SuportePage() {
   const tenantId = useTenantId();
+  const { conversaId } = useParams<{ conversaId: string }>();
+  /*
+    Com uma conversa no endereco, a aba da conversa e a certa: quem recarrega
+    a pagina no meio de um atendimento tem que voltar para onde estava.
+  */
   const [aba, setAba] = useState<'conversa' | 'chamados'>('conversa');
   const [situacao, setSituacao] = useState<'abertos' | 'todos'>('abertos');
   const [abrindo, setAbrindo] = useState(false);
@@ -97,7 +102,7 @@ export function SuportePage() {
         ]}
       />
 
-      {aba === 'conversa' ? (
+      {aba === 'conversa' || conversaId ? (
         <ConversaDeSuporte aoVerChamado={verChamado} />
       ) : selecionado ? (
         <Chamado

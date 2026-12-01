@@ -1,15 +1,19 @@
 import { and, asc, desc, eq, schema } from '@codeca/database';
 import {
   AppError,
+  MOTIVOS_DE_ESCALADA,
+  MOTIVO_DE_ESCALADA_LABELS,
   TICKET_CATEGORIAS,
   abrirConversaSchema,
+  conversaAceitaMensagem,
+  conversaComPessoa,
   perguntaSchema,
   tituloDaConversa,
   uuidSchema,
 } from '@codeca/shared';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
-import { created, ok, parseJsonBody, parseParams } from '../lib/http.js';
+import { created, noContent, ok, parseJsonBody, parseParams } from '../lib/http.js';
 import { RATE_LIMITS, enforceRateLimit } from '../lib/ratelimit.js';
 import { responder } from '../lib/suporte/assistente.js';
 import { configuracaoEfetiva } from '../lib/suporte/configuracao.js';
@@ -42,6 +46,14 @@ const params = z.object({ tenantId: uuidSchema, conversaId: uuidSchema });
  */
 const escalarSchema = z.object({
   categoria: z.enum(TICKET_CATEGORIAS).default('outro'),
+  /**
+   * Por que o cliente pediu uma pessoa.
+   *
+   * Vai para o chamado porque muda o atendimento: "parece um erro do
+   * sistema" e "prefiro falar com uma pessoa" pedem respostas diferentes, e
+   * descobrir isso lendo a conversa inteira custa tempo de quem atende.
+   */
+  motivo: z.enum(MOTIVOS_DE_ESCALADA).default('quero_pessoa'),
 });
 
 export function suporteConversaRoutes() {
@@ -151,12 +163,21 @@ export function suporteConversaRoutes() {
       const entrada = await parseJsonBody(c, perguntaSchema);
 
       const conversa = await acharConversa(c, conversaId);
-      if (conversa.status !== 'aberta') {
-        throw AppError.conflict(
-          conversa.status === 'escalada'
-            ? 'Esta conversa virou um chamado. Continue por lá.'
-            : 'Esta conversa foi encerrada. Comece uma nova.',
-        );
+      if (!conversaAceitaMensagem(conversa.status)) {
+        throw AppError.conflict('Esta conversa foi encerrada. Comece uma nova.');
+      }
+
+      /*
+        Com uma PESSOA no caso, a mensagem vai para o chamado -- e o
+        assistente nao e chamado.
+
+        Responder por cima de um atendimento humano em andamento seria o
+        assistente falando no lugar de quem ja esta olhando o problema, e o
+        cliente nao teria como saber qual das duas respostas vale.
+      */
+      if (conversaComPessoa(conversa.status)) {
+        await enforceRateLimit(ctx.db, RATE_LIMITS.suporteMensagem, tenant.tenantId, ctx.now());
+        return ok(c, await escreverParaOSuporte(c, conversaId, entrada.pergunta));
       }
 
       await enforceRateLimit(ctx.db, RATE_LIMITS.suporteAssistente, tenant.tenantId, ctx.now());
@@ -185,8 +206,11 @@ export function suporteConversaRoutes() {
       const entrada = await parseJsonBody(c, escalarSchema);
 
       const conversa = await acharConversa(c, conversaId);
-      if (conversa.status === 'escalada') {
-        throw AppError.conflict('Esta conversa já virou um chamado.');
+      if (conversaComPessoa(conversa.status)) {
+        throw AppError.conflict('Esta conversa já está com o suporte.');
+      }
+      if (conversa.status === 'encerrada') {
+        throw AppError.conflict('Esta conversa foi encerrada. Comece uma nova.');
       }
 
       await enforceRateLimit(ctx.db, RATE_LIMITS.suporteAbertura, tenant.tenantId, ctx.now());
@@ -257,7 +281,7 @@ export function suporteConversaRoutes() {
 
       await ctx.db
         .update(schema.supportConversations)
-        .set({ status: 'escalada', updatedAt: ctx.now() })
+        .set({ status: 'aguardando_humano', motivoDaEscalada: entrada.motivo, updatedAt: ctx.now() })
         .where(
           and(
             eq(schema.supportConversations.id, conversaId),
@@ -269,13 +293,53 @@ export function suporteConversaRoutes() {
         conversaId,
         tenantId: tenant.tenantId,
         autor: 'sistema',
-        corpo: `Esta conversa virou o chamado ${criado.numero}. O suporte responde por lá.`,
+        corpo: `Pedido enviado ao suporte (chamado ${criado.numero}). A resposta aparece aqui mesmo, nesta conversa.`,
         createdAt: ctx.now(),
       });
 
       return created(c, { ticketId: criado.id, numero: criado.numero });
     },
   );
+
+  /**
+   * Apaga a conversa da lista do cliente.
+   *
+   * ## O que NAO e apagado, e por que
+   *
+   * O CHAMADO que nasceu dela fica. Ele e o registro do atendimento, pode
+   * estar em andamento, e nao pertence so a quem apertou o botao: apagar a
+   * conversa levando o chamado junto deixaria quem atende sem o caso no meio
+   * da conversa. O vinculo e desfeito (`conversa_id` fica nulo) para o
+   * chamado nao apontar para o que nao existe mais.
+   *
+   * As mensagens vao junto, por cascata -- e isso e o esperado: sao a
+   * conversa.
+   */
+  app.delete('/:tenantId/suporte/conversas/:conversaId', requireCapability('support:write'), async (c) => {
+    const ctx = c.get('ctx');
+    const tenant = c.get('tenant');
+    const { conversaId } = parseParams(c, params);
+
+    await acharConversa(c, conversaId);
+
+    await ctx.db
+      .update(schema.tickets)
+      .set({ conversaId: null, updatedAt: ctx.now() })
+      .where(
+        and(eq(schema.tickets.conversaId, conversaId), eq(schema.tickets.tenantId, tenant.tenantId)),
+      );
+
+    await ctx.db
+      .delete(schema.supportConversations)
+      .where(
+        and(
+          eq(schema.supportConversations.id, conversaId),
+          eq(schema.supportConversations.tenantId, tenant.tenantId),
+        ),
+      );
+
+    return noContent(c);
+  });
 
   return app;
 }
@@ -286,9 +350,137 @@ export function suporteConversaRoutes() {
  * A gravacao da pergunta vem PRIMEIRO, e e isso que faz a conversa sobreviver
  * a uma falha do provedor.
  */
+/**
+ * A mensagem do cliente quando ha uma PESSOA no caso.
+ *
+ * Vai para os dois lugares, e de proposito: fica na conversa, que e onde o
+ * cliente esta olhando, e entra no chamado, que e onde quem atende trabalha.
+ * Duas telas lendo a mesma troca, sem ninguem precisar copiar nada.
+ *
+ * O assistente nao e chamado aqui. Ver o comentario da rota.
+ */
+async function escreverParaOSuporte(c: Context<AppBindings>, conversaId: string, texto: string) {
+  const ctx = c.get('ctx');
+  const tenant = c.get('tenant');
+  const sessao = sessionOf(c);
+
+  await ctx.db.insert(schema.supportMessages).values({
+    conversaId,
+    tenantId: tenant.tenantId,
+    autor: 'cliente',
+    corpo: texto,
+    createdAt: ctx.now(),
+  });
+
+  const [chamado] = await ctx.db
+    .select({ id: schema.tickets.id, status: schema.tickets.status })
+    .from(schema.tickets)
+    .where(
+      and(eq(schema.tickets.conversaId, conversaId), eq(schema.tickets.tenantId, tenant.tenantId)),
+    )
+    .limit(1);
+
+  if (chamado) {
+    await ctx.db.insert(schema.ticketMessages).values({
+      ticketId: chamado.id,
+      tenantId: tenant.tenantId,
+      author: 'cliente',
+      authorUserId: sessao.user.id,
+      body: texto,
+      createdAt: ctx.now(),
+    });
+
+    /*
+      O cliente respondeu: a vez volta para o suporte.
+
+      Mesma regra do chamado aberto a mao -- sem isso a pessoa veria, na
+      propria tela, que a bola continua com ela depois de ter respondido.
+    */
+    if (chamado.status === 'aguardando_cliente') {
+      await ctx.db
+        .update(schema.tickets)
+        .set({ status: 'em_atendimento', updatedAt: ctx.now() })
+        .where(eq(schema.tickets.id, chamado.id));
+    }
+  }
+
+  await ctx.db
+    .update(schema.supportConversations)
+    .set({ status: 'aguardando_humano', updatedAt: ctx.now() })
+    .where(
+      and(
+        eq(schema.supportConversations.id, conversaId),
+        eq(schema.supportConversations.tenantId, tenant.tenantId),
+      ),
+    );
+
+  return {
+    reenvio: false,
+    resposta: {
+      autor: 'sistema' as const,
+      corpo: 'Mensagem enviada ao suporte. A resposta aparece aqui.',
+      trechos: [],
+    },
+    falha: null,
+  };
+}
+
+/**
+ * Quanto tempo a mesma pergunta e tratada como reenvio, e nao como pergunta nova.
+ *
+ * Dez segundos: ninguem reescreve a mesma frase inteira de proposito nesse
+ * intervalo, e e exatamente a janela do clique duplo, da aba aberta duas
+ * vezes e do "enviar" apertado de novo porque a resposta demorou.
+ */
+const JANELA_DE_REENVIO_MS = 10_000;
+
 async function perguntar(c: Context<AppBindings>, conversaId: string, pergunta: string) {
   const ctx = c.get('ctx');
   const tenant = c.get('tenant');
+
+  /*
+    Reenvio da MESMA pergunta: devolve o que ja foi respondido.
+
+    A trava contra clique duplo existe na tela, mas ela nao cobre duas abas,
+    um "atualizar" no meio da espera, nem uma repeticao automatica da
+    requisicao. Sem esta guarda, cada repeticao vira uma chamada paga ao
+    provedor e um par de mensagens duplicadas na conversa -- e o cliente ve a
+    propria pergunta duas vezes seguidas, o que parece defeito.
+  */
+  const recentes = await ctx.db
+    .select({
+      id: schema.supportMessages.id,
+      autor: schema.supportMessages.autor,
+      corpo: schema.supportMessages.corpo,
+      trechos: schema.supportMessages.trechos,
+      createdAt: schema.supportMessages.createdAt,
+    })
+    .from(schema.supportMessages)
+    .where(
+      and(
+        eq(schema.supportMessages.conversaId, conversaId),
+        eq(schema.supportMessages.tenantId, tenant.tenantId),
+      ),
+    )
+    .orderBy(desc(schema.supportMessages.createdAt))
+    .limit(2);
+
+  const [ultima, penultima] = recentes;
+  if (
+    ultima &&
+    penultima &&
+    ultima.autor !== 'cliente' &&
+    penultima.autor === 'cliente' &&
+    penultima.corpo === pergunta &&
+    ctx.now().getTime() - new Date(penultima.createdAt).getTime() < JANELA_DE_REENVIO_MS
+  ) {
+    return {
+      resposta: { autor: ultima.autor, corpo: ultima.corpo, trechos: ultima.trechos },
+      falha: null,
+      /** A tela nao precisa saber; o registro operacional, sim. */
+      reenvio: true,
+    };
+  }
 
   await ctx.db.insert(schema.supportMessages).values({
     conversaId,
@@ -341,6 +533,7 @@ async function perguntar(c: Context<AppBindings>, conversaId: string, pergunta: 
     );
 
   return {
+    reenvio: false,
     resposta: { autor: resultado.autor, corpo: resultado.corpo, trechos: resultado.trechos },
     /*
       `falha` diz a TELA o que aconteceu, sem detalhe de provedor: e o que

@@ -75,5 +75,10 @@ export interface ProvedorDeIA {
   responder(pedido: PedidoDeResposta): Promise<RespostaDoAssistente>;
 }
 
-/** Teto padrao de espera. Acima disso o cliente ja achou que travou. */
-export const TIMEOUT_PADRAO_MS = 20_000;
+/**
+ * Teto padrao de espera, usado quando o pedido nao traz um.
+ *
+ * O mesmo valor de `SUPORTE_IA_TIMEOUT_MS`: dois padroes diferentes para a
+ * mesma coisa dariam comportamentos distintos conforme o caminho da chamada.
+ */
+export const TIMEOUT_PADRAO_MS = 15_000;
