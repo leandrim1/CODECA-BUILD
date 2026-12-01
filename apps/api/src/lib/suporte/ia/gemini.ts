@@ -135,8 +135,17 @@ export function provedorGemini(opcoes: OpcoesDoGemini): ProvedorDeIA {
  * codigo HTTP, que e contrato.
  */
 export function traduzirFalha(causa: unknown): ErroDoAssistente {
-  const erro = causa as { status?: number; name?: string; message?: string };
-  const detalhe = `${erro?.name ?? 'erro'}: ${String(erro?.message ?? '').slice(0, 200)}`;
+  const erro = causa as { status?: number; code?: string; name?: string; message?: string };
+
+  /*
+    O DETALHE LEVA O CODIGO.
+
+    Sem ele, o registro dizia so o nome e a mensagem do erro -- e a primeira
+    falha real em producao virou uma linha que nao permitia distinguir modelo
+    inexistente de rede caida. O codigo e a primeira coisa que se olha.
+  */
+  const codigo = erro?.status ?? erro?.code ?? 'sem codigo';
+  const detalhe = `[${codigo}] ${erro?.name ?? 'erro'}: ${String(erro?.message ?? '').slice(0, 300)}`;
 
   if (erro?.name === 'TimeoutError' || erro?.name === 'AbortError') {
     return new ErroDoAssistente('tempo', detalhe);
@@ -150,5 +159,14 @@ export function traduzirFalha(causa: unknown): ErroDoAssistente {
   if (typeof erro?.status === 'number' && erro.status >= 500) {
     return new ErroDoAssistente('indisponivel', detalhe);
   }
+  /*
+    Qualquer outro 4xx e RECUSA, nao queda: modelo que nao existe para esta
+    chave, parametro que a API nao aceita, recurso nao habilitado. Esperar
+    nao resolve nenhum deles.
+  */
+  if (typeof erro?.status === 'number' && erro.status >= 400) {
+    return new ErroDoAssistente('recusado', detalhe);
+  }
+  // Sem codigo: rede, DNS, conexao recusada. Ai e indisponibilidade mesmo.
   return new ErroDoAssistente('indisponivel', detalhe);
 }

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq, schema } from '@codeca/database';
 import { ARTIGOS_INICIAIS } from '@codeca/shared';
+import { ErroDoAssistente, type ProvedorDeIA } from '@codeca/api';
 import {
   createTestApi,
   registerAccount,
@@ -363,6 +364,122 @@ describe('quem pode desligar o assistente', () => {
     const { instancia, operador } = await instalacao({}, false);
     await operador.client.put(CONFIG, { iaAtiva: true });
     expect((await operador.client.get(CONFIG)).body.efetivo.ativo).toBe(false);
+    await instancia.close();
+  });
+});
+
+describe('testar o assistente agora', () => {
+  /*
+    ESTA ROTA NASCEU DE UM DEFEITO EM PRODUCAO.
+
+    Com a chave cadastrada, a tela dizia "respondendo com gemini-3.8-flash" e
+    a conversa respondia "o atendimento esta fora do ar". As duas afirmacoes
+    eram verdadeiras -- havia chave e a configuracao permitia; a chamada
+    falhava -- e nenhuma das duas dizia qual era o problema. Descobrir exigia
+    abrir os registros do servidor.
+
+    O que os testes abaixo fixam: a rota tenta de VERDADE e devolve o motivo,
+    e o segredo nao viaja com ele.
+  */
+  const TESTAR = '/api/platform/suporte/configuracoes/testar';
+
+  async function instalacao(provedor: ProvedorDeIA | null, env: Record<string, string> = {}) {
+    const instancia = await createTestApi({
+      env: { GEMINI_API_KEY: 'chave-de-teste', ...env },
+      ...(provedor ? { assistente: provedor } : {}),
+    });
+    const operador = await registerAccount(instancia, {
+      email: 'admin@codeca.test',
+      companyName: 'Plataforma',
+    });
+    await instancia.db
+      .update(schema.users)
+      .set({ platformRole: 'platform_admin' })
+      .where(eq(schema.users.id, operador.userId));
+    return { instancia, operador };
+  }
+
+  function provedorQue(resultado: { texto: string } | ErroDoAssistente): ProvedorDeIA {
+    return {
+      nome: 'duplo',
+      async responder() {
+        if (resultado instanceof ErroDoAssistente) throw resultado;
+        return { texto: resultado.texto, interacaoId: 'i1', provedor: 'duplo' };
+      },
+    };
+  }
+
+  it('o cliente não chega nela: ela gasta uma chamada paga', async () => {
+    expect((await cliente.client.post(TESTAR, {})).status).toBe(403);
+  });
+
+  it('quando funciona, devolve a resposta crua do provedor', async () => {
+    const { instancia, operador } = await instalacao(provedorQue({ texto: 'ok' }));
+    const r = await operador.client.post(TESTAR, {});
+    expect(r.status).toBe(200);
+    expect(r.body.ok).toBe(true);
+    // A amostra prova que o texto veio do provedor, e nao foi escrito aqui.
+    expect(r.body.amostra).toBe('ok');
+    await instancia.close();
+  });
+
+  it('distingue "o provedor recusou" de "o provedor caiu"', async () => {
+    const recusa = await instalacao(
+      provedorQue(new ErroDoAssistente('recusado', '[404] ClientError: models/x is not found')),
+    );
+    const r1 = await recusa.operador.client.post(TESTAR, {});
+    expect(r1.body.ok).toBe(false);
+    expect(r1.body.motivo).toBe('recusado');
+    // O codigo chega a tela: e a primeira coisa que se olha.
+    expect(r1.body.detalhe).toContain('404');
+    await recusa.instancia.close();
+
+    const queda = await instalacao(provedorQue(new ErroDoAssistente('indisponivel', '[503] Error: down')));
+    const r2 = await queda.operador.client.post(TESTAR, {});
+    expect(r2.body.motivo).toBe('indisponivel');
+    await queda.instancia.close();
+  });
+
+  it('não leva a chave na mensagem, nem quando o provedor a devolve no texto', async () => {
+    const { instancia, operador } = await instalacao(
+      provedorQue(
+        new ErroDoAssistente(
+          'recusado',
+          '[400] Error: request to https://api.google.com/v1?key=AIzaSyFALSA1234567890 failed',
+        ),
+      ),
+    );
+    const r = await operador.client.post(TESTAR, {});
+    const corpo = JSON.stringify(r.body);
+    // Tela se fotografa, e captura de tela se cola em conversa. O motivo e o
+    // codigo sobrevivem; o segredo, nao.
+    expect(corpo).not.toContain('AIzaSyFALSA1234567890');
+    expect(corpo).toContain('400');
+    await instancia.close();
+  });
+
+  it('desligado na tela, diz que está desligado em vez de tentar', async () => {
+    const { instancia, operador } = await instalacao(provedorQue({ texto: 'ok' }));
+    await operador.client.put('/api/platform/suporte/configuracoes', { iaAtiva: false });
+    const r = await operador.client.post(TESTAR, {});
+    expect(r.body.ok).toBe(false);
+    expect(r.body.motivo).toBe('desligado');
+    await instancia.close();
+  });
+
+  it('sem chave no ambiente, diz que falta a chave', async () => {
+    const instancia = await createTestApi({ assistente: null });
+    const operador = await registerAccount(instancia, {
+      email: 'admin@codeca.test',
+      companyName: 'Plataforma',
+    });
+    await instancia.db
+      .update(schema.users)
+      .set({ platformRole: 'platform_admin' })
+      .where(eq(schema.users.id, operador.userId));
+    const r = await operador.client.post(TESTAR, {});
+    expect(r.body.ok).toBe(false);
+    expect(r.body.motivo).toBe('nao_configurado');
     await instancia.close();
   });
 });

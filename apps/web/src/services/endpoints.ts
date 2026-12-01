@@ -747,6 +747,19 @@ export const baseDeConhecimentoApi = {
     timeoutMs: number;
     trechosPorResposta: number;
   }) => api.put<void>('/api/platform/suporte/configuracoes', corpo),
+  /**
+   * Tenta uma resposta de verdade e devolve o motivo da falha.
+   *
+   * Faz UMA chamada paga ao provedor, por isso so sai de um clique.
+   */
+  testarAssistente: () =>
+    api.post<{
+      ok: boolean;
+      modelo: string;
+      motivo: string | null;
+      detalhe?: string;
+      amostra?: string;
+    }>('/api/platform/suporte/configuracoes/testar', {}),
   experimentar: (pergunta: string) =>
     api.get<{ pergunta: string; trechos: TrechoRecuperado[] }>(
       `/api/platform/base-de-conhecimento/experimentar/consulta${query({ pergunta })}`,

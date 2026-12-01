@@ -15,6 +15,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { created, noContent, ok, parseJsonBody, parseParams, parseQuery } from '../lib/http.js';
 import { configuracaoEfetiva, configuracaoGuardada } from '../lib/suporte/configuracao.js';
+import { ErroDoAssistente } from '../lib/suporte/ia/index.js';
 import { provedorDeBusca } from '../lib/suporte/base/index.js';
 import { requirePlatform, sessionOf } from '../middleware/auth.js';
 import type { AppBindings } from '../types.js';
@@ -315,7 +316,85 @@ export function platformBaseRoutes() {
     return noContent(c);
   });
 
+  /**
+   * UMA chamada real ao provedor, sob demanda, e o motivo na tela.
+   *
+   * ## Por que existe
+   *
+   * A tela dizia "Respondendo com gemini-3.8-flash" porque havia chave e a
+   * configuracao permitia -- e a conversa respondia "o atendimento esta fora
+   * do ar". As duas afirmacoes eram verdadeiras e nenhuma das duas dizia o
+   * que estava errado: a unica forma de descobrir era abrir os registros do
+   * servidor, que quem opera a plataforma nao costuma ter a mao. O mesmo
+   * problema ja havia aparecido no envio de e-mail, e a solucao ali foi esta:
+   * um botao que tenta de verdade e mostra o motivo.
+   *
+   * ## Por que uma chamada de geracao, e nao uma de leitura
+   *
+   * Listar modelos responderia "a chave vale", que nao e a pergunta. A
+   * pergunta e "esta chave consegue gerar com ESTE modelo" -- e so uma
+   * geracao responde isso. Um modelo que nao existe para a chave, um recurso
+   * nao habilitado no projeto e uma cota esgotada aparecem aqui, e em nenhum
+   * outro lugar. O custo e de uma chamada minuscula por clique humano.
+   *
+   * A chave nao entra na resposta, nem o detalhe cru: ver `semSegredo`.
+   */
+  app.post('/suporte/configuracoes/testar', requirePlatform('platform:support:base'), async (c) => {
+    const ctx = c.get('ctx');
+    const efetivo = await configuracaoEfetiva(ctx.db, ctx.env);
+    const assistente = efetivo.permitido ? ctx.assistente(efetivo.modelo) : null;
+
+    if (!assistente) {
+      return ok(c, {
+        ok: false,
+        modelo: efetivo.modelo,
+        motivo: ctx.env.GEMINI_API_KEY ? 'desligado' : 'nao_configurado',
+        detalhe: ctx.env.GEMINI_API_KEY
+          ? 'O assistente esta desligado na configuracao.'
+          : 'Nao ha chave GEMINI_API_KEY no ambiente.',
+      });
+    }
+
+    try {
+      const resposta = await assistente.responder({
+        instrucao: 'Responda exatamente: ok',
+        entrada: 'Teste de conexao.',
+        timeoutMs: efetivo.timeoutMs,
+      });
+      return ok(c, {
+        ok: true,
+        modelo: efetivo.modelo,
+        motivo: null,
+        /** A resposta crua, cortada: prova que veio do provedor, e nao daqui. */
+        amostra: resposta.texto.slice(0, 120),
+      });
+    } catch (causa) {
+      const erro = causa instanceof ErroDoAssistente ? causa : null;
+      return ok(c, {
+        ok: false,
+        modelo: efetivo.modelo,
+        motivo: erro?.motivo ?? 'indisponivel',
+        detalhe: semSegredo(erro?.detalhe ?? String(causa)),
+      });
+    }
+  });
+
   return app;
+}
+
+/**
+ * Tira da mensagem do provedor o que nao deve aparecer numa tela.
+ *
+ * A mensagem do Google costuma trazer o identificador do projeto e, em alguns
+ * erros, a propria chave no texto da URL. Quem le esta tela e administrador da
+ * plataforma e ja configurou a chave -- mas tela se fotografa, e captura de
+ * tela se cola em conversa. O motivo e o codigo sobrevivem; o segredo, nao.
+ */
+export function semSegredo(texto: string): string {
+  return texto
+    .replace(/AIza[0-9A-Za-z_-]{10,}/g, '[chave omitida]')
+    .replace(/key=[^&\s'"]+/gi, 'key=[omitida]')
+    .slice(0, 300);
 }
 
 type Novo = {

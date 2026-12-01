@@ -231,7 +231,37 @@ describe('quando dá errado', () => {
     expect(traduzirFalha({ status: 401 }).motivo).toBe('nao_configurado');
     expect(traduzirFalha({ status: 403 }).motivo).toBe('nao_configurado');
     expect(traduzirFalha({ name: 'TimeoutError' }).motivo).toBe('tempo');
-    expect(traduzirFalha(new Error('qualquer coisa')).motivo).toBe('indisponivel');
+  });
+
+  /*
+    ESTE TESTE NASCEU DE UM DEFEITO EM PRODUCAO.
+
+    A primeira versao mandava tudo o que nao reconhecia para `indisponivel`.
+    A primeira falha real com chave de verdade virou "o atendimento esta fora
+    do ar" -- e ninguem podia saber, nem pelo registro, que o provedor tinha
+    na verdade RECUSADO o pedido. Esperar nao resolvia; so trocar o modelo.
+  */
+  it('separa recusa do provedor (4xx) de queda do provedor (5xx)', () => {
+    // Modelo que nao existe para esta chave, parametro que a API nao aceita.
+    expect(traduzirFalha({ status: 400, message: 'model not found' }).motivo).toBe('recusado');
+    expect(traduzirFalha({ status: 404, message: 'models/x is not found' }).motivo).toBe('recusado');
+    // Nao habilitado para o projeto.
+    expect(traduzirFalha({ status: 400, message: 'API not enabled' }).motivo).toBe('recusado');
+    // Queda de verdade.
+    expect(traduzirFalha({ status: 500 }).motivo).toBe('indisponivel');
+    // Sem codigo nenhum: rede, DNS, conexao recusada.
+    expect(traduzirFalha(new Error('fetch failed')).motivo).toBe('indisponivel');
+  });
+
+  it('o detalhe registrado leva o código, que é a primeira coisa que se olha', () => {
+    expect(traduzirFalha({ status: 404, name: 'ClientError', message: 'nao existe' }).detalhe).toBe(
+      '[404] ClientError: nao existe',
+    );
+    // Erros de rede nao tem status, e alguns SDKs usam `code`.
+    expect(traduzirFalha({ code: 'ENOTFOUND', name: 'Error', message: 'dns' }).detalhe).toBe(
+      '[ENOTFOUND] Error: dns',
+    );
+    expect(traduzirFalha(new Error('solto')).detalhe).toBe('[sem codigo] Error: solto');
   });
 
   it('não carrega a mensagem crua do provedor para fora do detalhe', () => {

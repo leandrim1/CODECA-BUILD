@@ -257,6 +257,24 @@ function ConfiguracoesDoAssistente() {
     },
   );
 
+  /*
+    O resultado do teste fica em estado local porque `useMutation` devolve e
+    esquece -- e aqui o valor PRECISA ficar na tela: quem esta diagnosticando
+    vai trocar o modelo, salvar e testar de novo, comparando.
+  */
+  const [prova, setProva] = useState<ProvaDoAssistente | null>(null);
+  const testar = useMutation<void, ProvaDoAssistente>(
+    () => baseDeConhecimentoApi.testarAssistente(),
+    {
+      onSuccess: (resultado) => {
+        setProva(resultado);
+        // O estado efetivo pode ter mudado de significado: recarrega o cabecalho.
+        config.reload();
+      },
+      onError: (erro) => toast.error('Não foi possível testar', erro.message),
+    },
+  );
+
   const efetivo = config.data?.efetivo;
 
   return (
@@ -320,16 +338,72 @@ function ConfiguracoesDoAssistente() {
               hint="Zero usa o padrão. Mais trechos custam mais e diluem o que importa."
             />
           </div>
-          <div>
+          <div className="flex flex-wrap items-center gap-2">
             <Button loading={salvar.loading} onClick={() => void salvar.run(undefined)}>
               Salvar
             </Button>
+            <Button
+              variant="outline"
+              loading={testar.loading}
+              onClick={() => void testar.run(undefined)}
+            >
+              Testar agora
+            </Button>
           </div>
+
+          {prova ? (
+            prova.ok ? (
+              <Alert tone="success" title={`O provedor respondeu com ${prova.modelo}`}>
+                {prova.amostra ? `Resposta: “${prova.amostra}”` : 'Resposta recebida.'}
+              </Alert>
+            ) : (
+              <Alert tone="danger" title={TITULO_DA_FALHA[prova.motivo ?? ''] ?? 'A chamada falhou'}>
+                <span className="grid gap-1">
+                  <span>{EXPLICACAO_DA_FALHA[prova.motivo ?? ''] ?? 'Sem explicação conhecida.'}</span>
+                  {prova.detalhe ? (
+                    <span className="font-mono text-xs [overflow-wrap:anywhere]">{prova.detalhe}</span>
+                  ) : null}
+                </span>
+              </Alert>
+            )
+          ) : null}
         </CardBody>
       ) : null}
     </Card>
   );
 }
+
+/**
+ * O que cada motivo quer dizer, e o que fazer com ele.
+ *
+ * Escrito para quem opera a plataforma, nao para o cliente: cada linha diz
+ * onde esta o problema. A versao anterior desta tela afirmava "respondendo
+ * com gemini-3.8-flash" enquanto a conversa dizia "fora do ar" -- as duas
+ * verdadeiras, nenhuma util.
+ */
+type ProvaDoAssistente = Awaited<ReturnType<typeof baseDeConhecimentoApi.testarAssistente>>;
+
+const TITULO_DA_FALHA: Record<string, string> = {
+  nao_configurado: 'A chave não está configurada ou foi recusada',
+  desligado: 'O assistente está desligado',
+  recusado: 'O provedor recusou o pedido',
+  indisponivel: 'O provedor não respondeu',
+  limite: 'Limite de uso atingido',
+  tempo: 'O provedor demorou mais que o prazo',
+  resposta_invalida: 'O provedor respondeu vazio',
+};
+
+const EXPLICACAO_DA_FALHA: Record<string, string> = {
+  nao_configurado:
+    'Confira a variável de ambiente da chave no servidor. Se ela existe, o provedor a recusou (401 ou 403).',
+  desligado: 'Marque "Assistente ligado" acima e salve, ou confira a variável de ambiente do servidor.',
+  recusado:
+    'Esperar não resolve: o provedor entendeu o pedido e recusou. O caso mais comum é o nome do modelo — troque o campo Modelo acima por um que esta chave tenha acesso e teste de novo.',
+  indisponivel: 'O provedor está fora, instável ou inalcançável daqui. Tente de novo em alguns minutos.',
+  limite: 'A cota da chave acabou por agora. Tente mais tarde ou confira a cota no provedor.',
+  tempo: 'Aumente o tempo máximo de espera acima, ou tente de novo.',
+  resposta_invalida: 'A chamada funcionou, mas voltou sem texto. Costuma ser filtro de conteúdo do provedor.',
+};
 
 /** O campo de teste: a pergunta do cliente, e o que o assistente receberia. */
 function Experimentar() {

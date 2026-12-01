@@ -86,10 +86,11 @@ cliente escreveu.
 | --- | --- |
 | Sem `GEMINI_API_KEY` | A conversa abre e já oferece o chamado. A tela diz que o atendimento automático está desligado |
 | `SUPORTE_IA_ATIVO=false` | Igual ao caso acima, sem remover a chave |
-| Cota estourada (429) | Mensagem de sistema dizendo para tentar em alguns minutos, ou abrir chamado |
-| Provedor fora (5xx) | Mensagem de sistema oferecendo o chamado |
-| Demorou mais que `SUPORTE_IA_TIMEOUT_MS` | Mensagem de sistema oferecendo o chamado |
-| Respondeu vazio | Mensagem de sistema oferecendo o chamado |
+| Cota estourada (429) | `limite`. Mensagem dizendo para tentar em alguns minutos, ou abrir chamado |
+| Provedor **recusou** (outros 4xx) | `recusado`. Modelo inexistente para a chave, parâmetro inválido, recurso não habilitado |
+| Provedor **fora** (5xx, ou erro sem código) | `indisponivel` |
+| Demorou mais que `SUPORTE_IA_TIMEOUT_MS` | `tempo` |
+| Respondeu vazio | `resposta_invalida` |
 
 Em todos eles **a pergunta do cliente já está gravada**. A ordem é: grava a
 pergunta, depois fala com o provedor. A ordem inversa seria mais simples e
@@ -98,6 +99,35 @@ perderia justamente o caso em que a pessoa mais precisa de ajuda.
 O detalhe técnico da falha vai para o registro do servidor e **nunca** para a
 conversa: ele pode conter identificador de projeto ou parte de uma
 credencial. O que o cliente lê é uma frase escrita nesta plataforma.
+
+### Por que `recusado` existe separado de `indisponivel`
+
+A primeira versão mandava para `indisponivel` tudo o que não reconhecia, e o
+registro não incluía o código HTTP. A primeira falha real com uma chave de
+verdade apareceu como *"o atendimento automático está fora do ar"* — e nem
+pelo registro era possível saber que o provedor tinha, na verdade, **recusado**
+o pedido. "Fora do ar" se resolve esperando; recusa não: alguém precisa trocar
+o modelo ou a configuração. São ações opostas, e estavam com o mesmo nome.
+
+Hoje o detalhe registrado começa pelo código: `[404] ClientError: ...`. O
+cliente continua lendo uma frase que oferece o chamado — para ele a ação é a
+mesma —; a diferença existe para quem opera.
+
+### O botão "Testar agora"
+
+Em **Plataforma → Base de conhecimento → O assistente → Configurar**. Faz
+**uma** chamada de geração de verdade e mostra o motivo na tela.
+
+Existe porque a tela dizia "respondendo com `gemini-3.8-flash`" enquanto a
+conversa dizia "fora do ar": as duas afirmações verdadeiras (havia chave, a
+configuração permitia, a chamada falhava) e nenhuma delas útil. A alternativa
+era abrir os registros do servidor, que quem opera a plataforma não costuma
+ter à mão. É o mesmo remédio que o envio de e-mail já tinha.
+
+Uma chamada de geração, e não uma listagem de modelos: listar responde "a
+chave vale", que não é a pergunta. A pergunta é "esta chave gera com **este**
+modelo", e só uma geração responde. A mensagem passa por `semSegredo`, que
+troca `AIza...` e `key=...` por um aviso — tela se fotografa.
 
 ## 5. O que foi conferido do SDK, e como
 
