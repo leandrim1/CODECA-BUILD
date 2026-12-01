@@ -509,6 +509,34 @@ describe('cabecalhos de seguranca', () => {
     expect(response.headers.get('cache-control')).toBe('no-store');
   });
 
+  it('o health diz se o assistente pode responder, sem revelar a chave', async () => {
+    /*
+      Existe para conferir de fora se a chave do assistente pegou. Sem isto,
+      a unica forma era entrar no painel mestre -- e quem acabou de cadastrar
+      a variavel na Vercel quer saber na hora se ela valeu.
+
+      Mesma classe de informacao que `transactionalEmail` e `billing`, que ja
+      estavam aqui: diz que o recurso esta ligado, nunca o segredo que o liga.
+    */
+    const semChave = await api.client().get<{ features: Record<string, unknown> }>('/api/health');
+    expect(semChave.body.features.supportAssistant).toBe(false);
+
+    const comChave = await createTestApi({ env: { GEMINI_API_KEY: 'chave-de-teste' } });
+    const ligado = await comChave.client().get<{ features: Record<string, unknown> }>('/api/health');
+    expect(ligado.body.features.supportAssistant).toBe(true);
+    // A chave em si nunca aparece, nem em parte.
+    expect(JSON.stringify(ligado.body)).not.toContain('chave-de-teste');
+    await comChave.close();
+
+    // Desligado pelo ambiente conta como nao disponivel: e o que o cliente ve.
+    const desligado = await createTestApi({
+      env: { GEMINI_API_KEY: 'chave-de-teste', SUPORTE_IA_ATIVO: 'false' },
+    });
+    const off = await desligado.client().get<{ features: Record<string, unknown> }>('/api/health');
+    expect(off.body.features.supportAssistant).toBe(false);
+    await desligado.close();
+  });
+
   it('o health identifica a implantacao que respondeu', async () => {
     // Quando a tela diverge do repositorio, esta e a resposta que diz se o
     // problema e o codigo ou o deploy. As chaves existem mesmo fora da Vercel.

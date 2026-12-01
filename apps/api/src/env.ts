@@ -441,6 +441,22 @@ export interface FeatureFlags {
   /** Login com Google configurado (ID e segredo presentes). */
   googleAuth: boolean;
   /**
+   * O assistente de suporte pode responder nesta instalacao.
+   *
+   * Diz se HA chave e se o ambiente permite -- nunca qual e a chave. Existe
+   * porque, sem isto, conferir se a chave pegou exigia entrar no painel
+   * mestre: a tela de configuracao esta atras de autenticacao, e a de
+   * suporte so revela o estado depois de alguem perguntar alguma coisa.
+   *
+   * Mesma classe de informacao que `transactionalEmail` e `billing`, que ja
+   * estao aqui: se o recurso esta ligado, e nao o segredo que o liga.
+   *
+   * O que ele NAO cobre: o ajuste do painel mestre, que fica no banco, e a
+   * base de conhecimento. Com `true` aqui e nenhum artigo publicado, o
+   * assistente continua sem ter o que responder.
+   */
+  supportAssistant: boolean;
+  /**
    * Verificacao por codigo enviado por e-mail (2a etapa de todo login). Depende
    * do provedor de e-mail: sem ele o codigo nunca chegaria.
    */
@@ -471,6 +487,7 @@ export function featureFlags(env: Env): FeatureFlags {
   return {
     blobStorage: Boolean(env.BLOB_READ_WRITE_TOKEN || env.BLOB_STORE_ID),
     vercelDomains: Boolean(env.VERCEL_API_TOKEN),
+    supportAssistant: Boolean(env.GEMINI_API_KEY) && env.SUPORTE_IA_ATIVO,
     transactionalEmail: Boolean(env.RESEND_API_KEY),
     billing: Boolean(env.VALIDAPAY_CLIENT_ID && env.VALIDAPAY_CLIENT_SECRET),
     billingWebhooks: Boolean(env.VALIDAPAY_WEBHOOK_SECRET),
