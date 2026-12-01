@@ -113,6 +113,35 @@ Hoje o detalhe registrado começa pelo código: `[404] ClientError: ...`. O
 cliente continua lendo uma frase que oferece o chamado — para ele a ação é a
 mesma —; a diferença existe para quem opera.
 
+### O estouro de prazo se chama outra coisa
+
+Medido chamando o SDK de verdade contra um servidor local, porque as classes
+de erro da Interactions API **não são exportadas** pelo pacote (em 3.6.1 ele
+exporta só `ApiError`, `APIWebSocketError`, `APIWebRTCError` e
+`ContinuationInterruptedError`):
+
+| O que acontece | Nome do erro | `.status` |
+| --- | --- | --- |
+| Prazo estourado | `APIConnectionTimeoutError` | ausente |
+| Conexão recusada | `APIConnectionError` | ausente |
+| HTTP 400 / 404 | `BadRequestError` / `NotFoundError` | 400 / 404 |
+| HTTP 401 / 403 | `AuthenticationError` / `PermissionDeniedError` | 401 / 403 |
+| HTTP 429 | `RateLimitError` | 429 |
+| HTTP 503 | `InternalServerError` | 503 |
+
+A primeira versão procurava `TimeoutError` e `AbortError`. **Esta API não usa
+nenhum dos dois.** Todo estouro de prazo caía no caso padrão e virava
+`indisponivel` — o cliente recebia "espere" para um problema que esperar não
+resolve, e quem opera não tinha como saber que o prazo era a causa.
+
+Agravante: `SUPORTE_IA_TIMEOUT_MS` vale **15000 ms**, metade do padrão do
+próprio SDK (**30000 ms**), num modelo que pensa e com cinco trechos no
+prompt. Se o motivo que aparecer no "Testar agora" for `tempo`, é aqui que se
+mexe — o campo **Tempo máximo de espera** na mesma tela.
+
+Os nomes estão fixados num teste. Uma atualização do pacote que troque algum
+reprova a suíte, em vez de voltar a classificar prazo como queda.
+
 ### O botão "Testar agora"
 
 Em **Plataforma → Base de conhecimento → O assistente → Configurar**. Faz

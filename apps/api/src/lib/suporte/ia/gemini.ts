@@ -134,6 +134,53 @@ export function provedorGemini(opcoes: OpcoesDoGemini): ProvedorDeIA {
  * depender dela e combinar com o texto de outra pessoa. O que se olha e o
  * codigo HTTP, que e contrato.
  */
+/**
+ * Os nomes que o SDK usa quando o prazo estoura ou a chamada e abortada.
+ *
+ * ## Por que uma lista de nomes, e nao `instanceof`
+ *
+ * O `@google/genai` NAO exporta as classes de erro da Interactions API --
+ * conferido em 3.6.1: o pacote exporta `ApiError`, `APIWebSocketError`,
+ * `APIWebRTCError` e `ContinuationInterruptedError`, e mais nenhuma. Sem a
+ * classe, sobra o nome.
+ *
+ * ## De onde vem cada nome
+ *
+ * MEDIDOS, chamando o SDK de verdade contra um servidor local:
+ *
+ * | O que acontece | nome | `.status` |
+ * | --- | --- | --- |
+ * | prazo estourado | `APIConnectionTimeoutError` | ausente |
+ * | conexao recusada | `APIConnectionError` | ausente |
+ * | HTTP 400 / 404 | `BadRequestError` / `NotFoundError` | 400 / 404 |
+ * | HTTP 401 / 403 | `AuthenticationError` / `PermissionDeniedError` | 401 / 403 |
+ * | HTTP 429 | `RateLimitError` | 429 |
+ * | HTTP 503 | `InternalServerError` | 503 |
+ *
+ * Os outros tres saem do codigo do SDK (`ContinuationTimeoutError`,
+ * `RequestTimeoutError`, `RequestAbortedError`, `APIUserAbortError`) e cobrem
+ * caminhos que nao consegui provocar localmente. `TimeoutError` e
+ * `AbortError` ficam porque sao o que o `fetch` do Node lanca sozinho.
+ *
+ * ## O defeito que isto corrige
+ *
+ * A primeira versao procurava so `TimeoutError` e `AbortError`. Nenhum dos
+ * dois e usado por esta API: TODO estouro de prazo caia no caso padrao e
+ * virava "o atendimento automatico esta fora do ar". O cliente recebia
+ * "esperar resolve" para um problema que esperar nao resolve -- e ainda por
+ * cima contra um prazo de 15 s que e a METADE do padrao do proprio SDK
+ * (30 s), num modelo que pensa e com cinco trechos no prompt.
+ */
+const NOMES_DE_PRAZO = new Set([
+  'APIConnectionTimeoutError',
+  'ContinuationTimeoutError',
+  'RequestTimeoutError',
+  'APIUserAbortError',
+  'RequestAbortedError',
+  'TimeoutError',
+  'AbortError',
+]);
+
 export function traduzirFalha(causa: unknown): ErroDoAssistente {
   const erro = causa as { status?: number; code?: string; name?: string; message?: string };
 
@@ -142,12 +189,13 @@ export function traduzirFalha(causa: unknown): ErroDoAssistente {
 
     Sem ele, o registro dizia so o nome e a mensagem do erro -- e a primeira
     falha real em producao virou uma linha que nao permitia distinguir modelo
-    inexistente de rede caida. O codigo e a primeira coisa que se olha.
+    inexistente de rede caida. O codigo e a primeira coisa que se olha, e
+    quando nao ha codigo o NOME e o que resta.
   */
   const codigo = erro?.status ?? erro?.code ?? 'sem codigo';
   const detalhe = `[${codigo}] ${erro?.name ?? 'erro'}: ${String(erro?.message ?? '').slice(0, 300)}`;
 
-  if (erro?.name === 'TimeoutError' || erro?.name === 'AbortError') {
+  if (erro?.name && NOMES_DE_PRAZO.has(erro.name)) {
     return new ErroDoAssistente('tempo', detalhe);
   }
   if (erro?.status === 429) return new ErroDoAssistente('limite', detalhe);
