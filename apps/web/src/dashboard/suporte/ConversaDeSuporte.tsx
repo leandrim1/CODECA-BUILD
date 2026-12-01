@@ -178,15 +178,24 @@ function Comecar({
 
   return (
     <Card>
-      <CardHeader
-        title="Como podemos ajudar?"
-        description={
-          assistenteAtivo
-            ? 'Escreva sua dúvida. O assistente responde a partir do material do suporte e, quando não souber, abre um chamado para uma pessoa.'
-            : 'Escreva sua dúvida. O atendimento automático está desligado agora, então seu pedido vira um chamado para uma pessoa do suporte.'
-        }
-      />
+      <CardHeader title="Suporte" />
       <CardBody className="grid gap-4">
+        {/*
+          A saudacao e um balao, e nao so um cabecalho: a tela abre parecendo
+          a conversa que ela e, em vez de um formulario. Ela vem da
+          plataforma, nao do modelo -- nenhuma chamada e feita antes de haver
+          pergunta --, e por isso aparece como "Suporte", igual as demais
+          mensagens de sistema.
+        */}
+        <div className="grid gap-1 rounded-xl border border-slate-200 bg-white p-3.5">
+          <p className="text-xs font-medium text-slate-700">Suporte</p>
+          <p className="text-sm leading-relaxed text-slate-700">
+            {assistenteAtivo
+              ? 'Olá! Como posso ajudar? Escreva sua dúvida que eu respondo a partir do material do suporte. Se eu não souber, ou se você preferir, a gente abre um chamado para uma pessoa.'
+              : 'Olá! O atendimento automático está desligado agora. Escreva sua dúvida e ela vira um chamado para uma pessoa do suporte.'}
+          </p>
+        </div>
+
         <TextArea
           label="Sua dúvida"
           rows={4}

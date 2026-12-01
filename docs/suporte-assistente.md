@@ -36,17 +36,35 @@ As duas últimas linhas não dependem de o modelo obedecer:
 O retrato da empresa — plano, uso, quem abriu — existe e continua indo para o
 **chamado**, que é lido por gente desta plataforma.
 
-## 2. A garantia contra invenção
+## 2. A garantia contra invenção, e até onde ela vai
 
-Quando a busca não encontra nada na base, **o provedor não é chamado**. A
-resposta é escrita pela plataforma e oferece o chamado.
+Quando a busca não encontra **nada**, o provedor não é chamado: a resposta é
+escrita pela plataforma e oferece o chamado. Essa é a única garantia dura —
+sem material, não há como inventar a partir dele.
 
-Isso é mais forte que a instrução. A instrução manda responder só a partir da
-base, mas instrução é pedido: um modelo sem material pode responder pelo que
-"sabe" e descrever uma tela que não existe. Sem trecho nenhum, não há chamada.
+**Ela cobre menos do que parece, e isso foi medido.** Com a base em 36
+artigos, quase toda pergunta casa alguma palavra, e o escore não separa o que
+está no escopo do que não está:
 
-O preço é conhecido e aceito: "bom dia" também recebe essa resposta, porque
-não há artigo sobre cumprimentos.
+| Pergunta | Escore do melhor trecho |
+| --- | --- |
+| "esqueci a senha, como entro" (legítima) | 1,42 |
+| "emitir nota fiscal e enviar boleto por correio" (fora) | 1,42 |
+| "bom dia" | 1,42 |
+| "o prato acabou hoje, como marco" (legítima) | 1,21 |
+| "qual a capital da Mongólia" | 0 — nenhum trecho |
+
+Um piso de relevância cortaria as perguntas boas junto com as ruins. Por isso
+não há piso.
+
+Fora do caso sem casamento nenhum, quem segura a invenção é a **instrução**
+("responda apenas com o que estiver na base"), que é pedido, não garantia.
+Quem mexer nisto precisa saber que a diferença existe: a tabela acima é o
+motivo de ela não ter sido fechada com um número.
+
+Efeito colateral bom: "bom dia" agora chega ao modelo, que cumprimenta e
+pergunta em que pode ajudar, em vez de receber a resposta enlatada de "não
+encontrei no material" que a versão anterior dava.
 
 ## 3. Injeção de prompt
 
@@ -117,7 +135,7 @@ Nada é obrigatório. Sem chave, o suporte segue inteiro pelo chamado.
 | `GEMINI_API_KEY` | vazia | Sem ela, o assistente não aparece. **Só no servidor** |
 | `GEMINI_MODEL` | `gemini-3.8-flash` | Trocar de modelo sem publicar código |
 | `SUPORTE_IA_ATIVO` | `true` | Desliga sem remover a chave |
-| `SUPORTE_IA_TIMEOUT_MS` | `20000` | Teto de espera |
+| `SUPORTE_IA_TIMEOUT_MS` | `15000` | Teto de espera. Acima disso quem escreveu já achou que travou, e esperar mais só adia a oferta de falar com uma pessoa |
 
 Em produção a chave vive nas Environment Variables da Vercel, como
 *Sensitive*. Nunca em `VITE_*`, nunca devolvida por rota, nunca em registro.
@@ -152,7 +170,21 @@ A tela mostra o **guardado** e o **efetivo** lado a lado, porque os dois podem
 discordar: "ligado" não significa ligado se a variável desligou. Uma tela que
 mostrasse só o guardado faria alguém procurar o problema no lugar errado.
 
-## 9. Limites de uso
+## 9. O que não é chamado duas vezes
+
+A mesma pergunta, reenviada **na mesma conversa em até dez segundos**,
+devolve a resposta que já existe, sem chamar o provedor e sem repetir a
+pergunta no fio.
+
+A trava contra clique duplo vive na tela, e ela não cobre duas abas, um
+"atualizar" no meio da espera nem uma repetição automática da requisição.
+Cada uma dessas seria uma chamada paga e um par de mensagens duplicadas que
+o cliente lê como defeito.
+
+Dez segundos porque ninguém reescreve a mesma frase inteira de propósito
+nesse intervalo — e é exatamente a janela do clique duplo.
+
+## 10. Limites de uso
 
 | Cota | Quanto | Por quê |
 | --- | --- | --- |
@@ -160,7 +192,7 @@ mostrasse só o guardado faria alguém procurar o problema no lugar errado.
 | Abertura de chamado | 10/hora por empresa | Já existia |
 | Tamanho da pergunta | 2000 caracteres | Texto colado por engano empurraria os trechos da base para fora do orçamento |
 
-## 10. Onde está no código
+## 11. Onde está no código
 
 | Peça | Arquivo |
 | --- | --- |
@@ -173,7 +205,7 @@ mostrasse só o guardado faria alguém procurar o problema no lugar errado.
 | Configurações efetivas | `apps/api/src/lib/suporte/configuracao.ts` |
 | Testes | `tests/unit/assistente.test.ts`, `tests/integration/suporte-conversa.test.ts`, `tests/integration/base-de-conhecimento-admin.test.ts` |
 
-## 11. O que ainda não existe
+## 12. O que ainda não existe
 
 - **A chamada real.** Ver o aviso do topo.
 - **Área de atendimento com as seis situações** e notificações internas.

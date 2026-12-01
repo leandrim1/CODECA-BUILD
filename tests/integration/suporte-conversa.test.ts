@@ -177,6 +177,85 @@ describe('com o assistente respondendo', () => {
   });
 });
 
+describe('economia: nenhuma chamada a mais do que o necessario', () => {
+  beforeAll(async () => {
+    api = await createTestApi({ assistente: assistenteFalso() });
+  });
+  afterAll(async () => {
+    await api.close();
+  });
+  beforeEach(async () => {
+    await api.reset();
+    recebidos.length = 0;
+    await publicarBase(api);
+    ({ a: alpha } = await prepararContas(api));
+  });
+
+  it('a mesma pergunta reenviada não paga duas vezes', async () => {
+    /*
+      A trava contra clique duplo vive na tela, e ela nao cobre duas abas,
+      um "atualizar" no meio da espera nem uma repeticao automatica da
+      requisicao. Sem a guarda do servidor, cada repeticao seria uma chamada
+      paga e um par de mensagens repetidas na conversa.
+    */
+    const criada = await alpha.client.post(rota(alpha), { pergunta: PERGUNTA });
+    expect(recebidos).toHaveLength(1);
+
+    const repetida = await alpha.client.post(rota(alpha, `/${criada.body.id}/mensagens`), {
+      pergunta: PERGUNTA,
+    });
+
+    expect(repetida.status).toBe(200);
+    expect(recebidos, 'o provedor foi chamado de novo').toHaveLength(1);
+    expect(repetida.body.resposta.corpo).toBe(criada.body.resposta.corpo);
+
+    // E a conversa nao ganhou a pergunta repetida.
+    const detalhe = await alpha.client.get(rota(alpha, `/${criada.body.id}`));
+    expect(detalhe.body.mensagens).toHaveLength(2);
+  });
+
+  it('uma pergunta diferente continua sendo respondida', async () => {
+    const criada = await alpha.client.post(rota(alpha), { pergunta: PERGUNTA });
+    await alpha.client.post(rota(alpha, `/${criada.body.id}/mensagens`), {
+      pergunta: 'e como faço para fechar no almoço',
+    });
+    expect(recebidos).toHaveLength(2);
+  });
+
+  it('pergunta sem nenhuma palavra em comum não chega ao provedor', async () => {
+    // A garantia DURA contra invencao, e a unica: sem trecho nenhum, nao ha
+    // chamada, e a resposta e escrita por esta plataforma.
+    const resposta = await alpha.client.post(rota(alpha), {
+      pergunta: 'qual é a capital da Mongólia e como faço um bolo de cenoura',
+    });
+    expect(resposta.body.falha).toBe('sem_base');
+    expect(recebidos).toHaveLength(0);
+    expect(resposta.body.resposta.corpo).toMatch(/chamado/i);
+  });
+
+  it('pergunta fora do escopo com palavras em comum CHEGA ao provedor', async () => {
+    /*
+      Este teste registra um LIMITE, nao uma vitoria.
+
+      Com a base grande, quase toda pergunta casa alguma palavra: medido,
+      "emitir nota fiscal e enviar boleto" pontua 1,42 -- o mesmo que
+      "esqueci a senha", que e uma pergunta legitima. Nao da para separar as
+      duas por nota, e um piso de relevancia cortaria as duas juntas.
+
+      Entao, fora do caso sem casamento nenhum, quem segura a invencao e a
+      INSTRUCAO ("responda apenas com o que estiver na base"), que e pedido,
+      nao garantia. Esta diferenca esta escrita em `docs/suporte-assistente.md`
+      porque quem for mexer nisto precisa saber que ela existe.
+    */
+    await alpha.client.post(rota(alpha), {
+      pergunta: 'como faço para a plataforma emitir nota fiscal e enviar boleto por correio',
+    });
+    expect(recebidos).toHaveLength(1);
+    expect(recebidos[0]!.instrucao).toMatch(/APENAS com o que estiver na BASE/);
+    expect(recebidos[0]!.instrucao).toMatch(/diga que não sabe e ofereça abrir um chamado/);
+  });
+});
+
 describe('isolamento entre empresas', () => {
   beforeAll(async () => {
     api = await createTestApi({ assistente: assistenteFalso() });

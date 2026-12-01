@@ -286,9 +286,62 @@ export function suporteConversaRoutes() {
  * A gravacao da pergunta vem PRIMEIRO, e e isso que faz a conversa sobreviver
  * a uma falha do provedor.
  */
+/**
+ * Quanto tempo a mesma pergunta e tratada como reenvio, e nao como pergunta nova.
+ *
+ * Dez segundos: ninguem reescreve a mesma frase inteira de proposito nesse
+ * intervalo, e e exatamente a janela do clique duplo, da aba aberta duas
+ * vezes e do "enviar" apertado de novo porque a resposta demorou.
+ */
+const JANELA_DE_REENVIO_MS = 10_000;
+
 async function perguntar(c: Context<AppBindings>, conversaId: string, pergunta: string) {
   const ctx = c.get('ctx');
   const tenant = c.get('tenant');
+
+  /*
+    Reenvio da MESMA pergunta: devolve o que ja foi respondido.
+
+    A trava contra clique duplo existe na tela, mas ela nao cobre duas abas,
+    um "atualizar" no meio da espera, nem uma repeticao automatica da
+    requisicao. Sem esta guarda, cada repeticao vira uma chamada paga ao
+    provedor e um par de mensagens duplicadas na conversa -- e o cliente ve a
+    propria pergunta duas vezes seguidas, o que parece defeito.
+  */
+  const recentes = await ctx.db
+    .select({
+      id: schema.supportMessages.id,
+      autor: schema.supportMessages.autor,
+      corpo: schema.supportMessages.corpo,
+      trechos: schema.supportMessages.trechos,
+      createdAt: schema.supportMessages.createdAt,
+    })
+    .from(schema.supportMessages)
+    .where(
+      and(
+        eq(schema.supportMessages.conversaId, conversaId),
+        eq(schema.supportMessages.tenantId, tenant.tenantId),
+      ),
+    )
+    .orderBy(desc(schema.supportMessages.createdAt))
+    .limit(2);
+
+  const [ultima, penultima] = recentes;
+  if (
+    ultima &&
+    penultima &&
+    ultima.autor !== 'cliente' &&
+    penultima.autor === 'cliente' &&
+    penultima.corpo === pergunta &&
+    ctx.now().getTime() - new Date(penultima.createdAt).getTime() < JANELA_DE_REENVIO_MS
+  ) {
+    return {
+      resposta: { autor: ultima.autor, corpo: ultima.corpo, trechos: ultima.trechos },
+      falha: null,
+      /** A tela nao precisa saber; o registro operacional, sim. */
+      reenvio: true,
+    };
+  }
 
   await ctx.db.insert(schema.supportMessages).values({
     conversaId,
@@ -341,6 +394,7 @@ async function perguntar(c: Context<AppBindings>, conversaId: string, pergunta: 
     );
 
   return {
+    reenvio: false,
     resposta: { autor: resultado.autor, corpo: resultado.corpo, trechos: resultado.trechos },
     /*
       `falha` diz a TELA o que aconteceu, sem detalhe de provedor: e o que

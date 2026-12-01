@@ -63,6 +63,56 @@ describe('a instrução do assistente', () => {
   });
 });
 
+describe('as regras que a especificacao exige', () => {
+  /*
+    Cada uma destas foi pedida explicitamente. Sao regras de COMPORTAMENTO, e
+    o teste so garante que a ordem chegou ao modelo -- obediencia nao se
+    testa sem chamar a API de verdade, e isso esta dito em
+    `docs/suporte-assistente.md`.
+  */
+  it('pede passo a passo quando a resposta for um caminho no painel', () => {
+    expect(INSTRUCAO).toMatch(/passos numerados/);
+  });
+
+  it('proíbe pedir senha, token ou cartão', () => {
+    expect(INSTRUCAO).toMatch(/NUNCA peça senha/);
+    expect(INSTRUCAO).toMatch(/chave de API/);
+    // E manda nao repetir o valor, para o segredo nao voltar na resposta.
+    expect(INSTRUCAO).toMatch(/não repita o valor/);
+  });
+
+  it('proíbe dizer que executou alguma coisa', () => {
+    expect(INSTRUCAO).toMatch(/NUNCA diga que fez, alterou, liberou, corrigiu, abriu ou já resolveu/);
+  });
+
+  it('proíbe repetir a orientação que o cliente já tentou', () => {
+    expect(INSTRUCAO).toMatch(/já tentou o que você sugeriu/);
+    expect(INSTRUCAO).toMatch(/NÃO repita a mesma orientação/);
+  });
+
+  it('lista os casos em que o atendimento humano é oferecido', () => {
+    for (const caso of [
+      /pedir para falar com alguém/,
+      /erro do sistema/,
+      /cobrança ou assinatura/,
+      /insatisfação/,
+      /material suficiente/,
+    ]) {
+      expect(INSTRUCAO).toMatch(caso);
+    }
+  });
+
+  it('deixa claro que quem abre o chamado é o cliente', () => {
+    expect(INSTRUCAO).toMatch(/quem abre o chamado é o cliente/);
+    // E que o assistente nao promete prazo que ninguem garantiu.
+    expect(INSTRUCAO).toMatch(/não prometa que alguém vai responder em determinado prazo/);
+  });
+
+  it('define o tom: educado, claro e profissional', () => {
+    expect(INSTRUCAO).toMatch(/Educado, claro e profissional/);
+  });
+});
+
 describe('montagem da entrada', () => {
   it('delimita a pergunta do cliente', () => {
     const entrada = montarEntrada({ pergunta: 'como mudo o horário', trechos: [], historico: [] });

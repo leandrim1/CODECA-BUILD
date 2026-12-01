@@ -98,15 +98,84 @@ describe('as perguntas que o cliente realmente faz', () => {
     ['acabei de criar a conta, o que faço agora', 'primeiros-passos-no-painel'],
     ['onde edito o texto sobre a empresa', 'atualizar-conteudo-do-site'],
     ['como cadastro um produto novo', 'cadastrar-produtos-servicos-e-outros'],
+
+    // As telas que ganharam artigo depois dos doze primeiros.
+    ['onde troco a foto que aparece no topo do site', 'banners-da-abertura'],
+    ['como cadastro um imovel novo', 'cadastrar-imoveis'],
+    ['preciso por o imovel como vendido', 'cadastrar-imoveis'],
+    ['como mostro o andamento da obra', 'obras-e-projetos'],
+    ['quero esconder o endereco da obra no site', 'obras-e-projetos'],
+    ['preciso criar categoria antes do produto?', 'produtos-e-categorias'],
+    ['o produto acabou, como marco esgotado', 'produtos-e-categorias'],
+    ['como troco a capa da galeria', 'galerias-de-imagens'],
+    ['publiquei o depoimento e ele nao aparece', 'depoimentos-de-clientes'],
+    ['preciso de autorizacao pra publicar depoimento?', 'depoimentos-de-clientes'],
+    ['como coloco minha equipe no site', 'equipe-do-site'],
+    ['onde escrevo as duvidas frequentes dos meus clientes', 'perguntas-frequentes-do-site'],
+    ['qual a diferenca entre rascunho e arquivado', 'rascunho-publicado-arquivado'],
+    ['onde vejo quem preencheu o formulario do site', 'interessados-do-site'],
+    ['quero mudar o cnpj da empresa', 'configuracoes-da-empresa'],
+    ['como baixo uma copia dos meus dados', 'exportar-ou-excluir-os-dados'],
+    ['como ligo a verificacao em duas etapas', 'seguranca-da-conta'],
+    ['perdi meu celular do autenticador', 'seguranca-da-conta'],
+    ['esqueci a senha, como entro', 'entrar-no-painel'],
+    ['preciso trocar a chave de acesso do site', 'chaves-de-integracao'],
+    ['quero desligar o modulo de imoveis', 'ligar-e-desligar-modulos'],
+    ['da pra trazer o conteudo do meu site antigo', 'importar-site-existente'],
+    ['o painel ficou so leitura, o que houve', 'pagamento-em-atraso'],
+    ['como falo com uma pessoa do suporte', 'como-pedir-ajuda'],
+    ['preciso de um campo que nao existe no cadastro', 'modulos-personalizados-do-projeto'],
+    ['que cookies voces usam no painel', 'cookies-do-painel'],
+
+    /*
+      O VOCABULARIO DE CADA RAMO.
+
+      Os nove segmentos da plataforma ligam o MESMO conjunto de modulos --
+      o que muda e quais. Mas cada ramo chama a mesma tela por outro nome: o
+      restaurante diz "cardapio" onde a tela diz "Produtos", a escola diz
+      "curso" onde ela diz "Servico", a clinica diz "corpo clinico" onde ela
+      diz "Equipe".
+
+      Sem estes casos a base passava nos testes e falhava com o cliente:
+      medido, "onde coloco o corpo clinico" devolvia o artigo de COOKIES, e
+      "como adiciono um prato" devolvia o de chaves de integracao.
+    */
+    ['onde eu cadastro o cardapio', 'produtos-e-categorias'],
+    ['como adiciono um prato novo', 'produtos-e-categorias'],
+    ['quero separar o cardapio em entradas e sobremesas', 'produtos-e-categorias'],
+    ['o prato acabou hoje, como marco', 'produtos-e-categorias'],
+    ['como cadastro um curso', 'cadastrar-servicos'],
+    ['como cadastro uma especialidade', 'cadastrar-servicos'],
+    ['onde coloco os professores', 'equipe-do-site'],
+    ['onde coloco o corpo clinico', 'equipe-do-site'],
+    ['como coloco os medicos no site', 'equipe-do-site'],
+    ['como monto a vitrine de produtos', 'produtos-e-categorias'],
+    ['onde ponho meu portfolio de trabalhos', 'galerias-de-imagens'],
+    ['como ponho um imovel na minha carteira', 'cadastrar-imoveis'],
+    ['como cadastro um apartamento para alugar', 'cadastrar-imoveis'],
+    ['como mostro o andamento do empreendimento', 'obras-e-projetos'],
+    ['nao tenho produtos nem imoveis, o que cadastro', 'o-que-cadastrar-conforme-o-ramo'],
+    ['meu menu nao tem a tela que vi em outro lugar', 'o-que-cadastrar-conforme-o-ramo'],
+    ['quem entrou em contato pelo site', 'interessados-do-site'],
+    ['recebi uma mensagem pelo site, onde ela fica', 'interessados-do-site'],
   ];
 
   for (const [pergunta, esperado] of casos) {
     it(`"${pergunta}" → ${esperado}`, async () => {
       const achados = await achar(pergunta);
       expect(achados.length, 'a busca não devolveu nada').toBeGreaterThan(0);
-      // O artigo certo entre os tres primeiros: o prompt leva varios trechos,
-      // e exigir o primeiro lugar mediria sorte de ranking, nao utilidade.
-      expect(achados.slice(0, 3)).toContain(esperado);
+      /*
+        O criterio e ARTIGO, e nao trecho.
+
+        `achar` devolve os trechos que o assistente recebe, e dois deles
+        podem vir do mesmo artigo -- o teto por artigo e dois. Contar
+        trechos reprovaria um resultado em que o artigo certo chega ao
+        assistente, so porque outro artigo ocupou dois lugares antes.
+        Os tres primeiros ARTIGOS distintos sao, com o teto de dois trechos
+        cada, exatamente o que cabe na resposta.
+      */
+      const artigos = [...new Set(achados)];
+      expect(artigos.slice(0, 3)).toContain(esperado);
     });
   }
 });
