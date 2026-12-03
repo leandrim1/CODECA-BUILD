@@ -91,5 +91,8 @@ export interface ProvedorDeIA {
  *
  * O mesmo valor de `SUPORTE_IA_TIMEOUT_MS`: dois padroes diferentes para a
  * mesma coisa dariam comportamentos distintos conforme o caminho da chamada.
+ *
+ * E tambem o padrao do SDK do provedor. Ficar abaixo dele foi o que produziu
+ * a primeira falha real em producao -- ver o comentario em `env.ts`.
  */
-export const TIMEOUT_PADRAO_MS = 15_000;
+export const TIMEOUT_PADRAO_MS = 30_000;

@@ -190,15 +190,30 @@ export const envSchema = z.object({
   /**
    * Teto de espera pela resposta. Estourado, a tela oferece o chamado.
    *
-   * Quinze segundos: acima disso quem escreveu ja acha que travou, e esperar
-   * mais nao melhora a resposta -- so adia a oferta de falar com uma pessoa,
-   * que e o que resolve. Era vinte, e foi reduzido com a configuracao do
-   * assistente; quem tiver outro valor guardado no painel mestre continua
-   * com o dele, porque o banco vence o ambiente.
+   * Trinta segundos, que e o padrao do proprio SDK do provedor.
+   *
+   * ## Por que subiu
+   *
+   * Era vinte, caiu para quinze com a configuracao do assistente, e quinze
+   * foi a METADE do que o provedor assume -- num modelo que pensa e com cinco
+   * trechos da base no prompt. O resultado foi a primeira falha real em
+   * producao: o cliente lia "o atendimento automatico esta fora do ar"
+   * quando o que havia acontecido era prazo estourado.
+   *
+   * O raciocinio antigo ("acima de quinze segundos quem escreveu ja acha que
+   * travou") nao estava errado sobre a PERCEPCAO; estava errado sobre o
+   * remedio. Cortar o prazo nao faz a resposta chegar mais rapido: faz ela
+   * nao chegar. Quem espera vinte segundos e recebe a resposta sai melhor
+   * servido do que quem espera quinze e recebe um recado de indisponibilidade.
+   *
+   * Cabe na funcao: `maxDuration` e 60 s em `vercel.json`, conferido.
+   *
+   * Quem tiver outro valor guardado no painel mestre continua com o dele,
+   * porque o banco vence o ambiente.
    */
   SUPORTE_IA_TIMEOUT_MS: tolerant(
     'SUPORTE_IA_TIMEOUT_MS',
-    z.coerce.number().int().min(1000).max(60_000).default(15_000),
+    z.coerce.number().int().min(1000).max(60_000).default(30_000),
   ),
   /**
    * Geolocalizacao (ver `docs/geo.md`).
