@@ -10,9 +10,15 @@ profissional, cardápio, portfólio ou registro de um módulo personalizado.
 | Plano | Preço | Conteúdos | Usuários | Armazenamento | Domínios |
 | --- | --- | --- | --- | --- | --- |
 | Avaliação | grátis | 5 | 2 | 200 MB | 0 |
-| Essencial | R$ 15,90 | 20 | 2 | 500 MB | 1 |
-| Profissional | R$ 59,90 | 100 | 5 | 2 GB | 1 |
+| Essencial | R$ 15,90 | 40 | 2 | 2 GB | 1 |
+| Profissional | R$ 59,90 | 300 | 5 | 10 GB | 1 |
 | Empresas | R$ 119,90 | 400 | 15 | 10 GB | 3 |
+
+**O armazenamento não é crescente, e é decisão comercial.** O Profissional
+empata com o Empresas em 10 GB. O que diferencia o Empresas é usuários (15
+contra 5), domínios (3 contra 1) e hospedagem incluída — não espaço. Há teste
+registrando o empate, para que ele não pareça erro de digitação a quem ler
+depois.
 
 O limite da **Avaliação** (5) não estava no pedido; segui o mesmo critério dos
 outros três (o número que o plano tinha em "imóveis publicados"). Se quiser

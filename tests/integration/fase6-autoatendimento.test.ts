@@ -72,15 +72,29 @@ describe('reducao de plano: o calculo', () => {
   });
 
   it('conta que NAO cabe: diz o que estoura, quanto, e o que fazer', () => {
+    /*
+      O USO VEM DO LIMITE, E NAO DE UM NUMERO ESCRITO A MAO.
+
+      Este teste usava `contentRecords: 40` contra um Essencial de 20. Quando
+      o Essencial virou 40, o uso passou a CABER -- e o teste deixou de testar
+      o que diz testar: ele procurava o excesso de conteudos, nao achava, e
+      quebrava no acesso a `undefined`. Pior seria se o plano tivesse ficado
+      maior ainda: `blocked` continuaria `true` por causa dos usuarios, e o
+      teste passaria sem exercitar o estouro de conteudo.
+
+      Derivado do limite, ele acompanha qualquer mudanca comercial futura.
+    */
+    const limite = plano('essencial').limits.maxContentRecords;
+    const excedente = 20;
     const r = describePlanChange({
       from: plano('empresas'),
       to: plano('essencial'),
-      usage: { ...semUso, contentRecords: 40, users: 9 },
+      usage: { ...semUso, contentRecords: limite + excedente, users: 9 },
     });
     expect(r.blocked).toBe(true);
     const conteudos = r.limits.find((l) => l.key === 'contentRecords')!;
-    expect(conteudos.current).toBe(40);
-    expect(conteudos.excess).toBe(40 - plano('essencial').limits.maxContentRecords);
+    expect(conteudos.current).toBe(limite + excedente);
+    expect(conteudos.excess).toBe(excedente);
     // A mensagem promete o que o sistema cumpre: nada e apagado.
     expect(conteudos.message).toContain('Nada será apagado');
     expect(r.instructions.join(' ')).toContain('antes de reduzir o plano');
