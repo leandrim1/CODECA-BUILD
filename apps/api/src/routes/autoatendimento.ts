@@ -1,6 +1,9 @@
 import { and, eq, schema } from '@codeca/database';
 import {
+  API_KEY_KINDS,
+  API_KEY_SCOPES,
   AppError,
+  normalizeOrigin,
   MODULE_KEYS,
   MODULE_REGISTRY,
   planHasFeature,
@@ -16,11 +19,11 @@ import {
   requireKeyOfSite,
   MODULE_DEPENDENCIES,
 } from '../lib/autoatendimento.js';
-import { rotateApiKey, revokeApiKeyById } from '../lib/integration/keys.js';
-import { ok, parseJsonBody, parseParams } from '../lib/http.js';
+import { issueApiKey, rotateApiKey, revokeApiKeyById } from '../lib/integration/keys.js';
+import { created, ok, parseJsonBody, parseParams } from '../lib/http.js';
 import { enabledModuleKeys, loadSiteModules } from '../lib/modules.js';
 import { loadEffectivePlan } from '../lib/plan-limits.js';
-import { requireCapability } from '../middleware/auth.js';
+import { requireCapability, sessionOf } from '../middleware/auth.js';
 import type { AppBindings } from '../types.js';
 
 /**
@@ -30,9 +33,14 @@ import type { AppBindings } from '../types.js';
  * uma chave vazada ou desligar um modulo que nao usa, o cliente tinha de
  * abrir chamado. Agora ele resolve sozinho -- com tres limites deliberados:
  *
- * 1. **Emitir a PRIMEIRA chave continua com a CODECA IA.** Emitir chave e
- *    parte de conectar o site, que e um ato de quem desenvolve. O que o
- *    cliente ganha aqui e o que e dele: ver, revogar e trocar.
+ * 1. **O cliente emite as proprias chaves.** Esta regra ja foi o contrario:
+ *    a emissao da primeira chave era da CODECA IA, porque conectar o site era
+ *    um ato de quem desenvolve. Isso deixou de valer quando a plataforma
+ *    passou a servir sites que a CODECA nao criou -- uma agencia que se
+ *    cadastra precisa conectar o site dela sem esperar ninguem. Medido antes
+ *    de mudar: uma conta nova tinha ZERO chaves, `canIssue` era sempre
+ *    `false` e o POST respondia 404, ou seja, nao havia caminho nenhum.
+ *    O teto de chaves ativas e o que substitui a revisao humana.
  * 2. **Modulo pago nao existe.** Ligar/desligar vale para o que o plano ja
  *    inclui. Cobrar por modulo seria produto novo, nao autoatendimento.
  * 3. **Toda regra vale no servidor.** A tela e conveniencia; quem recusa e
@@ -40,6 +48,56 @@ import type { AppBindings } from '../types.js';
  */
 
 const keyParamSchema = z.object({ keyId: z.string().uuid('Chave inválida.') });
+
+/**
+ * Quantas chaves ATIVAS um site pode ter ao mesmo tempo.
+ *
+ * Existe porque a emissao deixou de passar por uma pessoa: sem teto, uma
+ * conta poderia emitir chaves sem fim -- cada uma uma credencial viva, cada
+ * uma uma linha a conferir em toda requisicao da API publica.
+ *
+ * Dez e folgado para o uso real (desenvolvimento, homologacao e producao, com
+ * sobreposicao de rotacao em cada um) e baixo para abuso. Revogada ou
+ * expirada nao conta: o teto e de credencial viva, nao de historico.
+ */
+const TETO_DE_CHAVES_ATIVAS = 10;
+
+/**
+ * Quantas chaves ainda autenticam.
+ *
+ * `expirando` CONTA. E a chave antiga durante a carencia de uma rotacao: ela
+ * tem data de fim marcada, mas ate chegar lá continua abrindo a API. Deixa-la
+ * de fora faria o teto deixar passar uma credencial viva a cada rotacao em
+ * curso -- justamente quando ha mais chaves valendo ao mesmo tempo.
+ */
+function contarVivas(chaves: ReadonlyArray<{ status: string }>): number {
+  return chaves.filter((c) => c.status === 'ativa' || c.status === 'expirando').length;
+}
+
+/**
+ * Os enderecos de onde o site pode ler o conteudo.
+ *
+ * Substitui o conjunto inteiro, e nao uma entrada por vez: a lista e curta,
+ * e uma tela que edita o conjunto todo nao precisa de rota de remocao -- o
+ * que ficou de fora foi removido.
+ */
+const origensSchema = z.object({
+  origins: z
+    .array(
+      z.object({
+        origin: z.string().trim().min(1).max(240),
+        note: z.string().trim().max(240).default(''),
+      }),
+    )
+    .max(25),
+});
+
+const emitirChaveSchema = z.object({
+  kind: z.enum(API_KEY_KINDS),
+  name: z.string().trim().max(120).default(''),
+  /** Vazio usa o padrao do tipo. Nunca da para pedir mais do que o tipo permite. */
+  scopes: z.array(z.enum(API_KEY_SCOPES)).default([]),
+});
 
 const clientParamSchema = z.object({ clientId: z.string().uuid('Cliente inválido.') });
 const siteParamSchema = z.object({ siteId: z.string().uuid('Projeto inválido.') });
@@ -102,19 +160,199 @@ export function selfServiceRoutes() {
     const tenant = c.get('tenant');
     const keys = await listApiKeys(ctx.db, tenant.siteId, ctx.now());
 
+    const ativas = contarVivas(keys);
+    const podeEmitir = ativas < TETO_DE_CHAVES_ATIVAS;
+
     c.header('cache-control', 'no-store');
     return ok(c, {
       siteId: tenant.siteId,
       keys,
       /**
-       * Emitir a primeira chave e ato de quem conecta o site. Dito aqui para a
-       * tela explicar, em vez de mostrar um botao que o servidor recusaria.
+       * O servidor diz se a tela pode oferecer o botao -- e nao a tela
+       * adivinhar. Quem recusa de verdade e a rota de emissao; isto evita
+       * mostrar um botao que ela recusaria.
        */
-      canIssue: false,
-      issueNotice:
-        'A emissão de chaves novas é feita pela CODECA IA, junto com a conexão do site. '
-        + 'Aqui você acompanha, revoga e troca as chaves já emitidas.',
+      canIssue: podeEmitir,
+      issueNotice: podeEmitir
+        ? 'Emita uma chave publicável para o site ler o conteúdo, e uma secreta se o '
+          + 'site precisar enviar dados (formulários). A secreta aparece uma única vez.'
+        : `Este site já tem ${TETO_DE_CHAVES_ATIVAS} chaves ativas, que é o limite. `
+          + 'Revogue uma que não esteja em uso para emitir outra.',
+      activeKeys: ativas,
+      maxActiveKeys: TETO_DE_CHAVES_ATIVAS,
     });
+  });
+
+  /**
+   * Emite uma chave de integracao para o site desta empresa.
+   *
+   * ## O que esta rota destrava
+   *
+   * Sem ela, uma empresa cujo site NAO foi criado pela CODECA IA nao tinha
+   * caminho nenhum para conectar: zero chaves no cadastro, `canIssue` fixo em
+   * `false`, nenhum POST. A plataforma dependia da CODECA IA para o primeiro
+   * passo de cada cliente.
+   *
+   * ## Duas coisas que o servidor garante, e nao a tela
+   *
+   * **A chave e sempre do site DESTA empresa.** `tenant.siteId` vem do
+   * contexto ja verificado pelo middleware -- nao do corpo da requisicao. Nao
+   * ha como pedir chave para o site de outro.
+   *
+   * **A secreta so existe aqui.** O banco guarda o hash; esta resposta e a
+   * unica vez que o valor completo sai do servidor. Recarregar a tela nao
+   * recupera -- e por isso a resposta diz `oneTime`, para a tela avisar antes
+   * de a pessoa fechar a caixa.
+   */
+  app.post('/:tenantId/integration/keys', requireCapability('integration:manage'), async (c) => {
+    const ctx = c.get('ctx');
+    const tenant = c.get('tenant');
+    const sessao = sessionOf(c);
+    const entrada = await parseJsonBody(c, emitirChaveSchema);
+
+    /*
+      O teto e conferido com as chaves ATIVAS no instante da emissao.
+
+      Nao uso transacao com trava aqui, e a escolha e consciente: duas
+      emissoes simultaneas poderiam passar o teto por uma unidade. O custo
+      disso e uma credencial a mais numa conta que ja podia ter dez, e o
+      cliente ve e revoga. Diferente da contagem de conteudo, que vira
+      cobranca -- ali a trava existe.
+    */
+    const existentes = await listApiKeys(ctx.db, tenant.siteId, ctx.now());
+    if (contarVivas(existentes) >= TETO_DE_CHAVES_ATIVAS) {
+      throw AppError.conflict(
+        `Este site já tem ${TETO_DE_CHAVES_ATIVAS} chaves ativas. Revogue uma para emitir outra.`,
+      );
+    }
+
+    const emitida = await issueApiKey(ctx.db, {
+      tenantId: tenant.tenantId,
+      siteId: tenant.siteId,
+      kind: entrada.kind,
+      name: entrada.name,
+      ...(entrada.scopes.length > 0 ? { scopes: entrada.scopes } : {}),
+      createdByUserId: sessao.user.id,
+    });
+
+    await auditFromContext(c, {
+      action: AUDIT_ACTIONS.siteKeyIssued,
+      entityType: 'site_api_key',
+      entityId: emitida.id,
+      tenantId: tenant.tenantId,
+      // Nunca o token: o registro de auditoria e consultavel na tela.
+      metadata: { kind: emitida.kind, scopes: emitida.scopes, origem: 'autoatendimento' },
+    });
+
+    return created(c, {
+      key: {
+        id: emitida.id,
+        kind: emitida.kind,
+        name: entrada.name,
+        scopes: emitida.scopes,
+        token: emitida.token,
+      },
+      /** A secreta nao pode ser consultada depois; a publicavel sim. */
+      oneTime: emitida.kind === 'secret',
+    });
+  });
+
+  /**
+   * As origens autorizadas do site.
+   *
+   * ## Por que isto estava faltando
+   *
+   * Emitir a chave nao bastava. Uma chave PUBLICAVEL -- a que a maioria dos
+   * sites usa -- so autentica se a origem da requisicao estiver cadastrada:
+   * sem nenhuma, o middleware recusa com "este site ainda nao tem origem
+   * autorizada" e manda cadastrar "no painel da plataforma", que era o painel
+   * mestre. Medido com um teste que emitia a chave pelo autoatendimento e
+   * chamava a API publica: 403. A emissao sozinha dava ao cliente uma chave
+   * que nao abria nada.
+   *
+   * Agora as duas metades da conexao -- a credencial e o endereco -- sao do
+   * cliente. Sem isso a Etapa 2 nao se cumpre: a plataforma continuaria
+   * dependendo da CODECA IA para conectar cada site.
+   */
+  app.get('/:tenantId/integration/origins', requireCapability('integration:read'), async (c) => {
+    const ctx = c.get('ctx');
+    const tenant = c.get('tenant');
+    const linhas = await ctx.db
+      .select({
+        origin: schema.siteOrigins.origin,
+        note: schema.siteOrigins.note,
+        createdAt: schema.siteOrigins.createdAt,
+      })
+      .from(schema.siteOrigins)
+      // Filtra pelas DUAS colunas: o site ja pertence a uma empresa so, e o
+      // segundo filtro garante que um identificador trocado na requisicao nao
+      // traga origem de outra empresa nem por acidente de programacao.
+      .where(
+        and(
+          eq(schema.siteOrigins.siteId, tenant.siteId),
+          eq(schema.siteOrigins.tenantId, tenant.tenantId),
+        ),
+      );
+
+    return ok(c, { siteId: tenant.siteId, origins: linhas, maxOrigins: 25 });
+  });
+
+  app.put('/:tenantId/integration/origins', requireCapability('integration:manage'), async (c) => {
+    const ctx = c.get('ctx');
+    const tenant = c.get('tenant');
+    const entrada = await parseJsonBody(c, origensSchema);
+
+    /*
+      Normalizar e recusar o invalido ANTES de escrever.
+
+      `normalizeOrigin` devolve a origem canonica (esquema + host + porta) ou
+      vazio. Aceitar um endereco que ela nao entende gravaria uma linha que
+      nunca casaria com requisicao nenhuma -- o cliente veria o endereco na
+      tela e o site continuaria recebendo 403, sem nada indicando o motivo.
+    */
+    const normalizadas: Array<{ origin: string; note: string }> = [];
+    for (const item of entrada.origins) {
+      const origin = normalizeOrigin(item.origin);
+      if (!origin) {
+        throw AppError.badRequest(
+          `Endereço inválido: ${item.origin}. Informe o endereço completo do site, como https://exemplo.com.br.`,
+        );
+      }
+      if (!normalizadas.some((o) => o.origin === origin)) {
+        normalizadas.push({ origin, note: item.note });
+      }
+    }
+
+    await ctx.db.transaction(async (tx) => {
+      await tx
+        .delete(schema.siteOrigins)
+        .where(
+          and(
+            eq(schema.siteOrigins.siteId, tenant.siteId),
+            eq(schema.siteOrigins.tenantId, tenant.tenantId),
+          ),
+        );
+      if (normalizadas.length > 0) {
+        await tx.insert(schema.siteOrigins).values(
+          normalizadas.map((o) => ({
+            tenantId: tenant.tenantId,
+            siteId: tenant.siteId,
+            origin: o.origin,
+            note: o.note,
+          })),
+        );
+      }
+    });
+
+    await auditFromContext(c, {
+      action: AUDIT_ACTIONS.siteOriginsUpdated,
+      entityType: 'site_origins',
+      entityId: tenant.siteId,
+      tenantId: tenant.tenantId,
+      metadata: { origins: normalizadas.map((o) => o.origin), origem: 'autoatendimento' },
+    });
+
+    return ok(c, { origins: normalizadas });
   });
 
   /**

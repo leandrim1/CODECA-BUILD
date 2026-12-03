@@ -30,11 +30,14 @@ export function IntegrationPage() {
         onChange={setTab}
         items={[
           { id: 'chaves', label: 'Chaves de acesso' },
+          { id: 'origens', label: 'Endereços do site' },
           { id: 'modulos', label: 'Módulos' },
         ]}
       />
       {tab === 'chaves' ? (
         <PainelDeChaves tenantId={tenantId} podeGerenciar={can('integration:manage')} />
+      ) : tab === 'origens' ? (
+        <PainelDeOrigens tenantId={tenantId} podeGerenciar={can('integration:manage')} />
       ) : (
         <PainelDeModulos tenantId={tenantId} podeGerenciar={can('integration:manage')} />
       )}
@@ -75,6 +78,33 @@ function PainelDeChaves({ tenantId, podeGerenciar }: { tenantId: string; podeGer
     onError: (e) => toast.error('Não foi possível trocar a chave', e.message),
   });
 
+  const [tipoNovo, setTipoNovo] = useState<'publishable' | 'secret'>('publishable');
+  const [nomeNovo, setNomeNovo] = useState('');
+
+  const emitir = useMutation(
+    () => selfServiceApi.issueKey(tenantId, { kind: tipoNovo, name: nomeNovo.trim() }),
+    {
+      onSuccess: (r) => {
+        /*
+          A publicavel pode ser consultada depois; a secreta, nao. A caixa de
+          "copie agora" aparece para as duas de propósito: na publicavel ela e
+          conveniencia, na secreta e a unica chance -- e uma tela que trata as
+          duas igual nao ensina a pessoa a ignorar o aviso quando ele importa.
+        */
+        setNovoSegredo({
+          token: r.key.token,
+          notice: r.oneTime
+            ? 'Esta é uma chave secreta: ela não será mostrada de novo. Guarde no servidor do seu site, nunca no código do navegador.'
+            : 'Esta é uma chave publicável: pode ficar no código do site e você consegue consultá-la aqui depois.',
+        });
+        setNomeNovo('');
+        void chaves.reload();
+        toast.success('Chave emitida');
+      },
+      onError: (e) => toast.error('Não foi possível emitir a chave', e.message),
+    },
+  );
+
   return (
     <ResourcePanel resource={chaves}>
       {(dados) => (
@@ -110,12 +140,58 @@ function PainelDeChaves({ tenantId, podeGerenciar }: { tenantId: string; podeGer
 
           <Alert tone="info">{dados.issueNotice}</Alert>
 
+          {podeGerenciar && dados.canIssue ? (
+            <Card>
+              <CardHeader
+                title="Emitir uma chave"
+                description={`${dados.activeKeys} de ${dados.maxActiveKeys} chaves ativas neste site.`}
+              />
+              <CardBody className="grid gap-4">
+                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                  <label className="grid gap-1.5 text-sm">
+                    <span className="font-medium text-slate-700">Tipo</span>
+                    <select
+                      value={tipoNovo}
+                      onChange={(e) => setTipoNovo(e.target.value as 'publishable' | 'secret')}
+                      className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
+                    >
+                      <option value="publishable">Publicável — o site lê conteúdo</option>
+                      <option value="secret">Secreta — o site também envia dados</option>
+                    </select>
+                  </label>
+                  <label className="grid gap-1.5 text-sm">
+                    <span className="font-medium text-slate-700">Nome (opcional)</span>
+                    <input
+                      value={nomeNovo}
+                      onChange={(e) => setNomeNovo(e.target.value)}
+                      maxLength={120}
+                      placeholder="produção, homologação…"
+                      className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
+                    />
+                  </label>
+                </div>
+                <p className="text-sm text-slate-600">
+                  {tipoNovo === 'publishable'
+                    ? 'Fica no código do seu site e só lê conteúdo publicado. É a que a maioria dos sites usa.'
+                    : 'Precisa ficar no servidor do seu site, nunca no navegador. Use quando o site envia formulários para a plataforma.'}
+                </p>
+                <div>
+                  <Button loading={emitir.loading} onClick={() => void emitir.run(undefined)}>
+                    <KeyRound className="size-4" /> Emitir chave
+                  </Button>
+                </div>
+              </CardBody>
+            </Card>
+          ) : null}
+
           {dados.keys.length === 0 ? (
             <Card>
               <CardBody className="py-10 text-center">
                 <KeyRound className="mx-auto size-8 text-slate-300" />
                 <p className="mt-3 text-sm text-slate-600">
-                  Nenhuma chave emitida ainda. A CODECA IA emite a chave quando conecta o seu site.
+                  {podeGerenciar
+                    ? 'Nenhuma chave emitida ainda. Emita a primeira acima para conectar o seu site.'
+                    : 'Nenhuma chave emitida ainda. Peça a quem administra a conta para emitir a primeira.'}
                 </p>
               </CardBody>
             </Card>
@@ -201,6 +277,101 @@ function PainelDeChaves({ tenantId, podeGerenciar }: { tenantId: string; podeGer
               </Card>
             ))
           )}
+        </div>
+      )}
+    </ResourcePanel>
+  );
+}
+
+/**
+ * Os enderecos de onde o site pode ler o conteudo.
+ *
+ * Esta aba existe porque emitir a chave nao conecta o site sozinho: a chave
+ * publicavel so autentica se a origem da requisicao estiver cadastrada. Antes
+ * desta fase o cadastro era do painel mestre, e o cliente ficava com uma
+ * chave que respondia 403 sem a tela dizer por que.
+ */
+function PainelDeOrigens({ tenantId, podeGerenciar }: { tenantId: string; podeGerenciar: boolean }) {
+  const toast = useToast();
+  const origens = useResource('selfService.origins', () => selfServiceApi.origins(tenantId), [tenantId]);
+  const [lista, setLista] = useState<Array<{ origin: string; note: string }> | null>(null);
+  const [novo, setNovo] = useState('');
+
+  // Carrega uma vez; depois quem manda e quem esta editando.
+  const atual = lista ?? origens.data?.origins.map((o) => ({ origin: o.origin, note: o.note })) ?? [];
+
+  const salvar = useMutation((proximas: Array<{ origin: string; note: string }>) =>
+    selfServiceApi.saveOrigins(tenantId, proximas), {
+    onSuccess: (r) => {
+      // O servidor normaliza o endereco: quem manda na tela e a resposta dele.
+      setLista(r.origins.map((o) => ({ origin: o.origin, note: o.note })));
+      void origens.reload();
+      toast.success('Endereços salvos', 'O site já pode usar a chave publicável a partir deles.');
+    },
+    onError: (e) => toast.error('Não foi possível salvar', e.message),
+  });
+
+  return (
+    <ResourcePanel resource={origens}>
+      {(dados) => (
+        <div className="grid gap-4">
+          <Alert tone={atual.length === 0 ? 'warning' : 'info'}>
+            {atual.length === 0
+              ? 'Nenhum endereço cadastrado. Sem ao menos um, a chave publicável do seu site é recusada.'
+              : 'A chave publicável só funciona a partir destes endereços. É isso que impede que ela sirva conteúdo a outro site.'}
+          </Alert>
+
+          <Card>
+            <CardHeader
+              title="Endereços autorizados"
+              description={`${atual.length} de ${dados.maxOrigins}. Informe o endereço completo, como https://exemplo.com.br.`}
+            />
+            <CardBody className="grid gap-3">
+              {atual.map((o, i) => (
+                <div key={`${o.origin}-${i}`} className="flex flex-wrap items-center gap-2">
+                  <span className="min-w-0 flex-1 break-all font-mono text-sm text-slate-800">{o.origin}</span>
+                  {podeGerenciar ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setLista(atual.filter((_, j) => j !== i))}
+                    >
+                      Remover
+                    </Button>
+                  ) : null}
+                </div>
+              ))}
+
+              {podeGerenciar ? (
+                <>
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      value={novo}
+                      onChange={(e) => setNovo(e.target.value)}
+                      placeholder="https://meusite.com.br"
+                      maxLength={240}
+                      className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
+                    />
+                    <Button
+                      variant="secondary"
+                      disabled={novo.trim() === '' || atual.length >= dados.maxOrigins}
+                      onClick={() => {
+                        setLista([...atual, { origin: novo.trim(), note: '' }]);
+                        setNovo('');
+                      }}
+                    >
+                      Acrescentar
+                    </Button>
+                  </div>
+                  <div>
+                    <Button loading={salvar.loading} onClick={() => void salvar.run(atual)}>
+                      Salvar endereços
+                    </Button>
+                  </div>
+                </>
+              ) : null}
+            </CardBody>
+          </Card>
         </div>
       )}
     </ResourcePanel>

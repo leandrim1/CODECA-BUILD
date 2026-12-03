@@ -233,7 +233,38 @@ export const selfServiceApi = {
       }>;
       canIssue: boolean;
       issueNotice: string;
+      activeKeys: number;
+      maxActiveKeys: number;
     }>(`/api/tenants/${tenantId}/integration/keys`),
+  /**
+   * Emite uma chave para o site desta empresa.
+   *
+   * O valor completo da chave secreta vem SO nesta resposta: o banco guarda o
+   * hash. Quem chama precisa mostrar o token antes de descartar a resposta.
+   */
+  issueKey: (tenantId: string, corpo: { kind: 'publishable' | 'secret'; name: string }) =>
+    api.post<{
+      key: { id: string; kind: string; name: string; scopes: string[]; token: string };
+      oneTime: boolean;
+    }>(`/api/tenants/${tenantId}/integration/keys`, corpo),
+  /**
+   * As origens autorizadas do site.
+   *
+   * Sem ao menos uma, a chave publicável não autentica: o par chave+origem é
+   * o que conecta um site.
+   */
+  origins: (tenantId: string) =>
+    api.get<{
+      siteId: string;
+      origins: Array<{ origin: string; note: string; createdAt: string }>;
+      maxOrigins: number;
+    }>(`/api/tenants/${tenantId}/integration/origins`),
+  /** Substitui o conjunto inteiro: o que ficar de fora é removido. */
+  saveOrigins: (tenantId: string, origins: Array<{ origin: string; note: string }>) =>
+    api.put<{ origins: Array<{ origin: string; note: string }> }>(
+      `/api/tenants/${tenantId}/integration/origins`,
+      { origins },
+    ),
   revokeKey: (tenantId: string, keyId: string) =>
     api.delete<{ revoked: true }>(`/api/tenants/${tenantId}/integration/keys/${keyId}`),
   rotateKey: (tenantId: string, keyId: string, graceMinutes: number) =>
@@ -1022,7 +1053,13 @@ export const platformBillingApi = {
  * cliente pode editar, origens autorizadas e credenciais de integracao.
  */
 export const platformSiteApi = {
-  list: () =>
+  /**
+   * A lista de sites, paginada.
+   *
+   * A busca casa com o nome do site E com o nome da empresa: quem atende
+   * procura pelo nome que o cliente usa, que nem sempre e o do site.
+   */
+  list: (params: { page?: number; busca?: string } = {}) =>
     api.get<{
       items: Array<{
         id: string;
@@ -1035,7 +1072,11 @@ export const platformSiteApi = {
         segment: string | null;
         createdAt: string;
       }>;
-    }>('/api/platform/sites'),
+      page: number;
+      pageSize: number;
+      total: number;
+      totalPages: number;
+    }>(`/api/platform/sites${query({ page: params.page, busca: params.busca })}`),
 
   detail: (siteId: string) =>
     api.get<{ site: PlatformSite; modules: SiteModuleView[]; hosting: DomainHosting }>(

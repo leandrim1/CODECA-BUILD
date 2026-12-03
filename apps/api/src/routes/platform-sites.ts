@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, ne, provisionSiteModules, schema, sql, type Database } from '@codeca/database';
+import { and, asc, count, desc, eq, ilike, inArray, ne, or, provisionSiteModules, schema, sql, type Database } from '@codeca/database';
 import {
   API_KEY_KINDS,
   API_KEY_SCOPES,
@@ -16,6 +16,7 @@ import {
   MAX_CUSTOM_MODULES_PER_SITE,
   customModuleInputSchema,
   customModuleUpdateSchema,
+  paginate,
   paginationSchema,
   siteCookieSettingsSchema,
   isReservedModuleKey,
@@ -90,6 +91,11 @@ const createKeySchema = z.object({
 const rotateKeySchema = z.object({
   /** Quanto tempo a chave antiga continua valendo. Ate uma semana. */
   graceMinutes: z.number().int().min(0).max(10_080).default(60),
+});
+
+const sitesQuerySchema = paginationSchema.extend({
+  /** Casa com o nome do site e com o nome da empresa. */
+  busca: z.string().trim().max(120).default(''),
 });
 
 const originsSchema = z.object({
@@ -186,26 +192,70 @@ export function platformSiteRoutes() {
   const app = new Hono<AppBindings>();
   app.use('*', requireAuth());
 
+  /**
+   * A lista de sites da plataforma, paginada e com busca.
+   *
+   * ## Por que a paginação entrou
+   *
+   * Esta rota devolvia TODOS os sites, uma linha por site de cliente, sem
+   * limite. Com 50 clientes ninguém nota; com 5 mil, esta tela -- que é a
+   * porta do painel mestre -- fica inutilizável. O gargalo aparece exatamente
+   * quando o negócio dá certo, e as etapas de agência e de relatórios de
+   * receita constroem em cima dela.
+   *
+   * A busca casa com o nome do site E com o nome da empresa: quem atende
+   * procura pelo nome que o cliente usa, que nem sempre é o do site.
+   */
   app.get('/sites', requirePlatform('platform:tenants:read'), async (c) => {
     const ctx = c.get('ctx');
-    const rows = await ctx.db
-      .select({
-        id: schema.sites.id,
-        name: schema.sites.name,
-        slug: schema.sites.slug,
-        status: schema.sites.status,
-        isPrimary: schema.sites.isPrimary,
-        tenantId: schema.sites.tenantId,
-        tenantName: schema.tenants.displayName,
-        segment: schema.segments.code,
-        createdAt: schema.sites.createdAt,
-      })
-      .from(schema.sites)
-      .innerJoin(schema.tenants, eq(schema.tenants.id, schema.sites.tenantId))
-      .leftJoin(schema.segments, eq(schema.segments.id, schema.sites.segmentId))
-      .orderBy(desc(schema.sites.createdAt));
+    const consulta = parseQuery(c, sitesQuerySchema);
 
-    return ok(c, { items: rows });
+    const termo = consulta.busca.trim();
+    const filtro = termo === ''
+      ? undefined
+      : or(
+          ilike(schema.sites.name, `%${termo}%`),
+          ilike(schema.tenants.displayName, `%${termo}%`),
+        );
+
+    const [rows, [total]] = await Promise.all([
+      ctx.db
+        .select({
+          id: schema.sites.id,
+          name: schema.sites.name,
+          slug: schema.sites.slug,
+          status: schema.sites.status,
+          isPrimary: schema.sites.isPrimary,
+          tenantId: schema.sites.tenantId,
+          tenantName: schema.tenants.displayName,
+          segment: schema.segments.code,
+          createdAt: schema.sites.createdAt,
+        })
+        .from(schema.sites)
+        .innerJoin(schema.tenants, eq(schema.tenants.id, schema.sites.tenantId))
+        .leftJoin(schema.segments, eq(schema.segments.id, schema.sites.segmentId))
+        .where(filtro)
+        .orderBy(desc(schema.sites.createdAt))
+        .limit(consulta.pageSize)
+        .offset((consulta.page - 1) * consulta.pageSize),
+      /*
+        A contagem repete os JOINs de propósito: o filtro toca
+        `tenants.displayName`, e contar sem o JOIN daria um total que não
+        corresponde à lista -- o defeito clássico de contador e lista
+        discordando, que esta plataforma já teve na fila de chamados.
+      */
+      ctx.db
+        .select({ value: count() })
+        .from(schema.sites)
+        .innerJoin(schema.tenants, eq(schema.tenants.id, schema.sites.tenantId))
+        .where(filtro),
+    ]);
+
+    return ok(c, {
+      ...paginate(rows, total?.value ?? 0, { page: consulta.page, pageSize: consulta.pageSize }),
+      // Mantido para nao quebrar quem ja consumia `items` sem paginacao.
+      items: rows,
+    });
   });
 
   app.get('/sites/:siteId', requirePlatform('platform:tenants:read'), async (c) => {

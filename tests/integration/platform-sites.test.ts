@@ -77,6 +77,83 @@ describe('leitura do site no painel mestre', () => {
   });
 });
 
+describe('a lista paginada de sites', () => {
+  /*
+    A lista devolvia TODOS os sites, sem limite. Com 50 clientes ninguém nota;
+    com 5 mil, a porta do painel mestre fica inutilizável -- e é a tela em que
+    as etapas de agência e de receita constroem.
+  */
+  /*
+    Os sites entram DIRETO no banco, e nao por cadastro.
+
+    A primeira versao chamava `registerAccount` 24 vezes e levou 429: o limite
+    de tentativas de cadastro -- protecao do proprio produto -- barrou o
+    teste. Barrar era o comportamento certo, e insistir contra ele mediria o
+    limitador, nao a paginacao. O que esta rota le e a tabela de sites com o
+    JOIN de empresas, e isso se monta inserindo linhas.
+  */
+  async function maisSites(quantos: number) {
+    await api.db.insert(schema.sites).values(
+      Array.from({ length: quantos }, (_, i) => ({
+        tenantId: empresa.tenantId,
+        name: `Site Secundário ${i + 1}`,
+        slug: `site-secundario-${i + 1}`,
+        status: 'active' as const,
+        isPrimary: false,
+      })),
+    );
+  }
+
+  it('devolve uma página por vez, com o total certo', async () => {
+    await maisSites(24);
+
+    const primeira = await admin.client.get('/api/platform/sites');
+    expect(primeira.status, primeira.errorMessage ?? '').toBe(200);
+    // 2 do beforeEach (Plataforma e Horizonte) + 24 = 26.
+    expect(primeira.body.total).toBe(26);
+    expect(primeira.body.items).toHaveLength(20);
+    expect(primeira.body.totalPages).toBe(2);
+
+    const segunda = await admin.client.get('/api/platform/sites?page=2');
+    expect(segunda.body.items).toHaveLength(6);
+
+    // Nenhum site aparece nas duas páginas.
+    const ids = new Set(primeira.body.items.map((s: { id: string }) => s.id));
+    for (const s of segunda.body.items) expect(ids.has(s.id)).toBe(false);
+  });
+
+  it('a busca casa com o nome da EMPRESA, não só com o do site', async () => {
+    const r = await admin.client.get('/api/platform/sites?busca=Horizonte');
+    expect(r.status, r.errorMessage ?? '').toBe(200);
+    expect(r.body.items).toHaveLength(1);
+    expect(r.body.items[0].tenantName).toBe('Construtora Horizonte');
+  });
+
+  it('o total da busca corresponde à lista da busca', async () => {
+    /*
+      O DEFEITO QUE ESTE TESTE EXISTE PARA PEGAR.
+
+      A contagem é uma consulta separada da listagem. Se ela não repetir os
+      mesmos JOINs e o mesmo filtro, o rodapé diz "26 registros" enquanto a
+      tabela mostra 1 -- esta plataforma já teve exatamente isso na fila de
+      chamados. O filtro aqui toca `tenants.displayName`, que só existe no
+      JOIN.
+    */
+    await maisSites(3);
+    const r = await admin.client.get('/api/platform/sites?busca=Horizonte');
+    expect(r.body.total).toBe(r.body.items.length);
+
+    const vazia = await admin.client.get('/api/platform/sites?busca=nao-existe-nada-assim');
+    expect(vazia.body.total).toBe(0);
+    expect(vazia.body.items).toHaveLength(0);
+    expect(vazia.body.totalPages).toBe(1);
+  });
+
+  it('o cliente não alcança a lista da plataforma', async () => {
+    expect((await empresa.client.get('/api/platform/sites')).status).toBe(403);
+  });
+});
+
 describe('identidade e situacao do site', () => {
   it('grava nome, situacao e nota interna', async () => {
     const response = await admin.client.patch(`/api/platform/sites/${empresa.siteId}`, {
