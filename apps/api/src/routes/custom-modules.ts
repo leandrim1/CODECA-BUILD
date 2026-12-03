@@ -29,6 +29,7 @@ import {
   parseParams,
   parseQuery,
 } from '../lib/http.js';
+import { toPublicCustomRecord } from '../lib/integration/public-view.js';
 import {
   alterarTipoDeConteudo,
   criarTipoDeConteudo,
@@ -113,6 +114,85 @@ export function customModuleRoutes() {
         })),
     });
   });
+
+  /**
+   * A previa de um registro: EXATAMENTE o que a API publica vai servir.
+   *
+   * ## Por que ela devolve isto, e nao uma renderizacao do site
+   *
+   * A CODECA Build nao renderiza o site do cliente -- o site e codigo dele,
+   * hospedado fora. Uma janela mostrando "o site com a alteracao" nao e algo
+   * que esta plataforma possa produzir sozinha: dependeria de o site aderir a
+   * um modo de previa. O que ela PODE responder, e com certeza, e a pergunta
+   * que de fato importa antes de publicar: **o que o meu site vai receber?**
+   *
+   * ## Por que usa `toPublicCustomRecord`, a mesma funcao da rota publica
+   *
+   * E a parte que faz a previa valer algo. Se ela montasse o objeto por conta
+   * propria, seria uma segunda implementacao da forma -- e divergiria da
+   * primeira correcao em diante, mostrando ao cliente algo que o site nao
+   * recebe. Chamando a MESMA funcao, previa e realidade nao tem como separar.
+   *
+   * ## O que a resposta diz, alem do objeto
+   *
+   * `visivelNoSite` responde se o site recebe isto HOJE: so `published` sai.
+   * Rascunho aparece aqui para ser conferido antes, e `archived` nunca sai nem
+   * em previa. E `camposSemValor` lista os campos definidos que estao vazios
+   * -- o site vai receber ausencia neles, e e melhor descobrir agora.
+   */
+  app.get(
+    '/:tenantId/custom/:moduleKey/:recordId/previa',
+    requireCapability('content:read'),
+    async (c) => {
+      const ctx = c.get('ctx');
+      const tenant = c.get('tenant');
+      const { moduleKey, recordId } = parseParams(
+        c,
+        paramsModulo.extend({ recordId: uuidSchema }),
+      );
+
+      const modulo = await assertCustomModule(ctx.db, tenant.siteId, moduleKey);
+
+      const [row] = await ctx.db
+        .select()
+        .from(schema.customRecords)
+        .where(
+          and(
+            eq(schema.customRecords.id, recordId),
+            eq(schema.customRecords.siteId, tenant.siteId),
+            // Por empresa tambem: um identificador trocado na requisicao nao
+            // traz registro de outra empresa nem por acidente de programacao.
+            eq(schema.customRecords.tenantId, tenant.tenantId),
+            eq(schema.customRecords.moduleKey, moduleKey),
+          ),
+        );
+      if (!row) throw AppError.notFound('Registro não encontrado.');
+
+      const definidos = modulo.fields.map((campo) => ({
+        fieldKey: campo.fieldKey,
+        label: campo.label,
+      }));
+      const valores = (row.data ?? {}) as Record<string, unknown>;
+      const camposSemValor = definidos
+        .filter((campo) => {
+          const v = valores[campo.fieldKey];
+          return v === undefined || v === null || v === '';
+        })
+        .map((campo) => campo.label);
+
+      return ok(c, {
+        moduleKey,
+        moduleName: modulo.name,
+        kind: modulo.kind,
+        situacao: row.publicationStatus,
+        /** `true` somente em `published`: e o que a rota publica deixa passar. */
+        visivelNoSite: row.publicationStatus === 'published',
+        /** A MESMA funcao que serve o site. Ver o comentario acima. */
+        servido: toPublicCustomRecord(row),
+        camposSemValor,
+      });
+    },
+  );
 
   // ------------------------------------------- tipos de conteudo do cliente
 

@@ -439,6 +439,87 @@ describe('o cliente define os proprios tipos de conteudo', () => {
   });
 });
 
+describe('previa do conteudo', () => {
+  /*
+    A PREVIA TEM DE VIR DO MESMO CODIGO QUE SERVE O SITE.
+
+    Se ela montasse o objeto por conta propria, seria uma segunda
+    implementacao da forma -- e divergiria da primeira correcao em diante,
+    mostrando ao cliente algo que o site nao recebe. A rota chama
+    `toPublicCustomRecord`, a MESMA funcao da rota publica, e os testes abaixo
+    comparam os dois lados em vez de confiar nisso.
+  */
+  it('devolve exatamente o que a API pública serve, campo por campo', async () => {
+    await criarModuloOk();
+    await definirCampos('cardapio');
+    const criado = await criarRegistro('cardapio', {
+      title: 'Lasanha da casa',
+      publicationStatus: 'published',
+      data: { preco: 48.9 },
+    });
+    expect(criado.status, criado.errorMessage ?? '').toBe(201);
+    const recordId = criado.body.record.id as string;
+
+    const previa = await empresa.client.get(`${base()}/custom/cardapio/${recordId}/previa`);
+    expect(previa.status, previa.errorMessage ?? '').toBe(200);
+    expect(previa.body.visivelNoSite).toBe(true);
+
+    // O lado do site, pela chave publicável.
+    const publico = await comoSite('/api/v1/custom/cardapio');
+    const doSite = publico.body.items.find((i: { id: string }) => i.id === recordId);
+
+    // A comparação é o teste: prévia e realidade não podem divergir.
+    expect(previa.body.servido).toEqual(doSite);
+  });
+
+  it('rascunho aparece na prévia e diz que o site NÃO recebe', async () => {
+    await criarModuloOk();
+    const criado = await criarRegistro('cardapio', {
+      title: 'Prato em estudo',
+      publicationStatus: 'draft',
+    });
+    const recordId = criado.body.record.id as string;
+
+    const previa = await empresa.client.get(`${base()}/custom/cardapio/${recordId}/previa`);
+    expect(previa.status).toBe(200);
+    expect(previa.body.situacao).toBe('draft');
+    // É a pergunta que a prévia existe para responder antes de publicar.
+    expect(previa.body.visivelNoSite).toBe(false);
+
+    // E o site, de fato, não recebe.
+    const publico = await comoSite('/api/v1/custom/cardapio');
+    expect(publico.body.items.some((i: { id: string }) => i.id === recordId)).toBe(false);
+  });
+
+  it('aponta os campos definidos que estão sem valor', async () => {
+    await criarModuloOk();
+    await definirCampos('cardapio');
+    const criado = await criarRegistro('cardapio', { title: 'Sem preço', data: {} });
+    const recordId = criado.body.record.id as string;
+
+    const previa = await empresa.client.get(`${base()}/custom/cardapio/${recordId}/previa`);
+    // O site vai receber ausência nesses campos, e é melhor descobrir agora.
+    expect(previa.body.camposSemValor.length).toBeGreaterThan(0);
+  });
+
+  it('registro de outra empresa não é alcançado', async () => {
+    await criarModuloOk();
+    const criado = await criarRegistro('cardapio', { title: 'Nosso prato' });
+    const recordId = criado.body.record.id as string;
+
+    const vizinha = await registerAccount(api, {
+      email: 'contato@vizinha-previa.com.br',
+      companyName: 'Vizinha',
+    });
+    await verifyEmail(api, vizinha);
+
+    const atravessando = await vizinha.client.get(
+      `/api/tenants/${vizinha.tenantId}/custom/cardapio/${recordId}/previa`,
+    );
+    expect(atravessando.status).toBe(404);
+  });
+});
+
 describe('conteudo: a rota generica', () => {
   it('grava e devolve os valores dos campos definidos', async () => {
     const modulo = await criarModuloOk();
