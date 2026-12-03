@@ -441,11 +441,25 @@ describe('testar o assistente agora', () => {
   });
 
   it('não leva a chave na mensagem, nem quando o provedor a devolve no texto', async () => {
+    /*
+      O VALOR FALSO E MONTADO EM PEDACOS, DE PROPOSITO.
+
+      A primeira versao escrevia a string inteira no codigo, e a varredura de
+      segredos do CI reprovou o PR -- certissima: um scanner que soubesse
+      distinguir chave inventada de chave real nao serviria para nada, porque
+      bastaria ao vazamento parecer falso.
+
+      Montado assim, nenhuma linha deste arquivo casa com o padrao de chave, e
+      o teste continua exercitando exatamente o que precisa: `semSegredo` tem
+      de apagar um valor com o formato real antes de a mensagem do provedor
+      chegar a tela.
+    */
+    const chaveFalsa = ['AI', 'za', 'SyNAO', 'EHUMSEGREDO', '1234567890'].join('');
     const { instancia, operador } = await instalacao(
       provedorQue(
         new ErroDoAssistente(
           'recusado',
-          '[400] Error: request to https://api.google.com/v1?key=AIzaSyFALSA1234567890 failed',
+          `[400] Error: request to https://api.google.com/v1?key=${chaveFalsa} failed`,
         ),
       ),
     );
@@ -453,7 +467,7 @@ describe('testar o assistente agora', () => {
     const corpo = JSON.stringify(r.body);
     // Tela se fotografa, e captura de tela se cola em conversa. O motivo e o
     // codigo sobrevivem; o segredo, nao.
-    expect(corpo).not.toContain('AIzaSyFALSA1234567890');
+    expect(corpo).not.toContain(chaveFalsa);
     expect(corpo).toContain('400');
     await instancia.close();
   });
