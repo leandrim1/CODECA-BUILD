@@ -22,6 +22,40 @@ Os números acima são os de fábrica. **A fonte é o banco** (`plans.limits`),
 editável no painel mestre; a página inicial, a tela de plano do cliente e o
 painel mestre leem dele.
 
+### Quem manda: o painel mestre
+
+Decisão registrada. Havia três lugares falando de limite, e a dúvida de qual
+vencia era um risco real de cobrança. A regra agora é uma:
+
+| Lugar | Papel |
+| --- | --- |
+| `plans.limits` no banco | **A autoridade.** É o que vale em tempo de execução |
+| Painel mestre → Planos | Onde se muda. Edita usuários, conteúdos, domínios, armazenamento e recursos |
+| `DEFAULT_PLANS` no código | **Só semeia instalação nova.** Depois da primeira vez, não vale mais nada |
+| `tenants.limit_overrides` | Exceção por empresa, acima do plano |
+
+Três consequências práticas:
+
+**Mudar o código não muda produção.** O deploy roda `ensureBaselinePlans`, que
+só insere com a tabela vazia. Editar `DEFAULT_PLANS` e publicar não altera
+nenhum plano existente — e há teste provando.
+
+**Para mudar o que o cliente contrata, use a tela.** Painel mestre → Planos.
+Não há outro caminho, e não deveria haver.
+
+**`pnpm db:seed` não desfaz mais a decisão.** Ele reescrevia preço e limite de
+todo plano existente, a cada execução. Apontado para produção à mão, apagava em
+silêncio o que alguém ajustou na tela — e um comando de popular banco não
+deveria poder desfazer decisão comercial. Hoje ele cria o que falta e preserva
+o que existe. Para reescrever pelo catálogo do código, de propósito:
+
+```bash
+SEED_OVERWRITE_PLANS=true pnpm db:seed
+```
+
+A tabela de preços e limites acima é, portanto, **histórica**: ela registra o
+que foi semeado. O que vale hoje está no painel mestre.
+
 ## 2. O que conta
 
 Um registro de **qualquer módulo de coleção habilitado no site**: banners,

@@ -31,9 +31,26 @@ import {
 /**
  * Seed idempotente.
  *
- * Sempre cria/atualiza os planos padrao. O administrador da plataforma e a
- * construtora de demonstracao sao criados somente quando as variaveis de
- * ambiente correspondentes estao presentes.
+ * Cria os planos que faltam. O administrador da plataforma e a construtora de
+ * demonstracao sao criados somente quando as variaveis de ambiente
+ * correspondentes estao presentes.
+ *
+ * ## O PAINEL MESTRE E A AUTORIDADE SOBRE PRECO E LIMITE
+ *
+ * Esta funcao JA sobrescreveu preco, limites e periodicidade de todo plano
+ * existente, a cada execucao. O deploy nunca a chamou -- ele usa
+ * `ensureBaselinePlans`, que so insere com a tabela vazia --, mas
+ * `pnpm db:seed` a chama, e apontado para producao apagaria em silencio o que
+ * alguem ajustou na tela. Um comando de popular banco nao deveria poder
+ * desfazer uma decisao comercial.
+ *
+ * Agora o padrao PRESERVA o que existe: plano ausente e criado, plano
+ * presente nao e tocado. Quem precisa de valores deterministicos -- teste de
+ * carga que quer o catalogo do codigo, banco de desenvolvimento sujo -- pede
+ * com `overwritePlans: true`, e ai a intencao esta escrita na chamada.
+ *
+ * O catalogo em `DEFAULT_PLANS` continua existindo, e e o que uma instalacao
+ * NOVA recebe. Depois da primeira vez, quem manda e a tabela.
  *
  * O seed nao cria registros em `media_assets`: arquivos reais dependem de um
  * token do Vercel Blob configurado. As secoes do site tratam a ausencia de
@@ -44,10 +61,19 @@ export interface SeedOptions {
   platformAdmin?: { email: string; password: string; name?: string } | null;
   demo?: { email: string; password: string } | null;
   log?: (message: string) => void;
+  /**
+   * Reescreve preco, limites e periodicidade dos planos que ja existem.
+   *
+   * `false` (padrao) preserva a decisao do painel mestre. Ver o comentario
+   * acima: o padrao antigo era o contrario, e era um risco em producao.
+   */
+  overwritePlans?: boolean;
 }
 
 export interface SeedResult {
   plans: number;
+  /** Planos que ja existiam e foram preservados. */
+  plansPreserved: number;
   platformAdminId: string | null;
   demoTenantId: string | null;
 }
@@ -60,6 +86,9 @@ export async function seedDatabase(db: Database, options: SeedOptions = {}): Pro
   // Reaproveita a regra do baseline -- so preenche com a tabela vazia, para
   // nao desfazer o que foi ajustado no painel.
   await ensureBaselineSegments(db);
+
+  // Antes de inserir: serve para o relato distinguir criado de preservado.
+  const antesDoSeed = (await db.select({ code: plans.code }).from(plans)).length;
 
   for (const plan of DEFAULT_PLANS) {
     await db
@@ -81,19 +110,52 @@ export async function seedDatabase(db: Database, options: SeedOptions = {}): Pro
         isPublic: true,
         isActive: true,
       })
-      .onConflictDoUpdate({
-        target: plans.code,
-        set: {
-          name: plan.name,
-          description: plan.description,
-          priceCents: plan.priceCents,
-          limits: plan.limits,
-          billing: plan.billing,
-          updatedAt: new Date(),
-        },
-      });
+      /*
+        Com `overwritePlans`, o catalogo do codigo vence. Sem ele -- o padrao
+        --, o plano que ja existe fica como esta: e a decisao do painel mestre.
+      */
+      .onConflictDoUpdate(
+        options.overwritePlans
+          ? {
+              target: plans.code,
+              set: {
+                name: plan.name,
+                description: plan.description,
+                priceCents: plan.priceCents,
+                limits: plan.limits,
+                billing: plan.billing,
+                updatedAt: new Date(),
+              },
+            }
+          : {
+              target: plans.code,
+              /*
+                `onConflictDoNothing` seria o natural, mas o Drizzle nao o
+                combina com o `values` acima nesta cadeia tipada. Um `set` que
+                regrava o proprio codigo e um no-op: nenhuma coluna de
+                decisao e tocada.
+              */
+              set: { code: plan.code },
+            },
+      );
   }
-  log(`Planos sincronizados: ${DEFAULT_PLANS.map((p) => p.code).join(', ')}`);
+
+  /*
+    Quantos planos ESTAVAM aqui antes, para o relato dizer o que foi
+    preservado em vez de so "sincronizados" -- que era a palavra usada quando
+    a funcao sobrescrevia tudo, e escondia o estrago.
+  */
+  const existentesAgora = await db.select({ code: plans.code }).from(plans);
+  const preservados = options.overwritePlans ? 0 : Math.min(existentesAgora.length, antesDoSeed);
+  if (options.overwritePlans) {
+    log(`Planos REESCRITOS pelo catalogo do codigo: ${DEFAULT_PLANS.map((p) => p.code).join(', ')}`);
+  } else {
+    const criados = existentesAgora.length - antesDoSeed;
+    log(
+      `Planos: ${criados} criado(s), ${preservados} preservado(s). `
+        + 'Preco e limite de plano existente sao do painel mestre -- use overwritePlans para reescrever.',
+    );
+  }
 
   let platformAdminId: string | null = null;
   if (options.platformAdmin) {
@@ -127,7 +189,7 @@ export async function seedDatabase(db: Database, options: SeedOptions = {}): Pro
     demoTenantId = await seedDemoTenant(db, options.demo, log);
   }
 
-  return { plans: DEFAULT_PLANS.length, platformAdminId, demoTenantId };
+  return { plans: DEFAULT_PLANS.length, plansPreserved: preservados, platformAdminId, demoTenantId };
 }
 
 const DEMO_SLUG = 'construtora-horizonte';

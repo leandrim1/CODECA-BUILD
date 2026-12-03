@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq, schema } from '@codeca/database';
-import { ensureBaselinePlans } from '@codeca/database';
+import { ensureBaselinePlans, seedDatabase } from '@codeca/database';
 import { DEFAULT_PLANS, planBillingSchema, planLimitsSchema } from '@codeca/shared';
 import { novoPGlite } from '../helpers/database.js';
 import { drizzle } from 'drizzle-orm/pglite';
@@ -112,6 +112,86 @@ describe('instalacao em uso', () => {
     const rows = await database.db.select({ code: schema.plans.code }).from(schema.plans);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.code).toBe('sob-medida');
+  });
+});
+
+describe('o seed manual, apontado para um banco em uso', () => {
+  /*
+    O BURACO QUE ESTA SEÇÃO FECHA.
+
+    `ensureBaselinePlans` -- o que o deploy roda -- já preservava a decisão do
+    painel, e há teste acima provando. Mas `seedDatabase`, que é o que
+    `pnpm db:seed` chama, usava `onConflictDoUpdate` e REESCREVIA preço,
+    limites e periodicidade de todo plano existente, a cada execução.
+
+    Ninguém precisava errar para o estrago acontecer: bastava rodar o comando
+    de popular banco com a DATABASE_URL de produção à mão. Um comando de
+    popular não deveria poder desfazer uma decisão comercial em silêncio.
+
+    A decisão registrada: o painel mestre é a autoridade sobre preço e limite.
+  */
+  it('preserva preço e limites que o painel mestre definiu', async () => {
+    await seedDatabase(database.db);
+
+    const ajustados = { maxUsers: 40, maxContentRecords: 300, maxDomains: 5, storageBytes: 10 * 1024 * 1024 * 1024, features: [] as string[] };
+    await database.db
+      .update(schema.plans)
+      .set({ priceCents: 24900, name: 'Essencial Plus', limits: ajustados })
+      .where(eq(schema.plans.code, 'essencial'));
+
+    // Alguém roda o seed de novo contra o mesmo banco.
+    const r = await seedDatabase(database.db);
+    expect(r.plansPreserved).toBeGreaterThan(0);
+
+    const [essencial] = await database.db
+      .select({ priceCents: schema.plans.priceCents, name: schema.plans.name, limits: schema.plans.limits })
+      .from(schema.plans)
+      .where(eq(schema.plans.code, 'essencial'));
+
+    expect(essencial?.priceCents).toBe(24900);
+    expect(essencial?.name).toBe('Essencial Plus');
+    expect(essencial?.limits).toMatchObject({ maxContentRecords: 300, maxUsers: 40 });
+  });
+
+  it('cria o plano que falta sem tocar nos que existem', async () => {
+    await seedDatabase(database.db);
+    await database.db
+      .update(schema.plans)
+      .set({ priceCents: 1 })
+      .where(eq(schema.plans.code, 'essencial'));
+    // Remove um plano do catálogo para o seed ter o que criar.
+    await database.db.delete(schema.plans).where(eq(schema.plans.code, 'profissional'));
+
+    await seedDatabase(database.db);
+
+    const [profissional] = await database.db
+      .select({ code: schema.plans.code })
+      .from(schema.plans)
+      .where(eq(schema.plans.code, 'profissional'));
+    expect(profissional?.code).toBe('profissional');
+
+    const [essencial] = await database.db
+      .select({ priceCents: schema.plans.priceCents })
+      .from(schema.plans)
+      .where(eq(schema.plans.code, 'essencial'));
+    expect(essencial?.priceCents).toBe(1);
+  });
+
+  it('reescreve somente quando quem chama pede, por escrito', async () => {
+    await seedDatabase(database.db);
+    await database.db
+      .update(schema.plans)
+      .set({ priceCents: 24900 })
+      .where(eq(schema.plans.code, 'essencial'));
+
+    await seedDatabase(database.db, { overwritePlans: true });
+
+    const [essencial] = await database.db
+      .select({ priceCents: schema.plans.priceCents })
+      .from(schema.plans)
+      .where(eq(schema.plans.code, 'essencial'));
+    // Volta ao valor do catálogo em código: a intenção estava na chamada.
+    expect(essencial?.priceCents).not.toBe(24900);
   });
 });
 
