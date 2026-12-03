@@ -54,6 +54,13 @@ const RECADO: Record<MotivoDaFalha | 'sem_assistente', string> = {
     'O atendimento automático atingiu o limite de uso por agora. Tente de novo em alguns minutos, ou abra um chamado para falar com uma pessoa.',
   indisponivel:
     'O atendimento automático está fora do ar neste momento. Posso abrir um chamado para uma pessoa do suporte responder você.',
+  /*
+    O cliente le a mesma coisa que leria em "fora do ar" -- para ele a acao e
+    a mesma. A diferenca existe para quem OPERA: o registro distingue, e a
+    tela de configuracao e que precisa de ajuste.
+  */
+  recusado:
+    'O atendimento automático não conseguiu responder agora. Posso abrir um chamado para uma pessoa do suporte responder você.',
   tempo:
     'A resposta automática demorou mais do que o esperado. Tente de novo, ou abra um chamado para falar com uma pessoa.',
   resposta_invalida:

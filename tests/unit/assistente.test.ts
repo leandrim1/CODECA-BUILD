@@ -231,7 +231,81 @@ describe('quando dá errado', () => {
     expect(traduzirFalha({ status: 401 }).motivo).toBe('nao_configurado');
     expect(traduzirFalha({ status: 403 }).motivo).toBe('nao_configurado');
     expect(traduzirFalha({ name: 'TimeoutError' }).motivo).toBe('tempo');
-    expect(traduzirFalha(new Error('qualquer coisa')).motivo).toBe('indisponivel');
+  });
+
+  /*
+    ESTE TESTE NASCEU DO DEFEITO QUE DERRUBOU O ASSISTENTE EM PRODUCAO.
+
+    A primeira versao procurava `TimeoutError` e `AbortError`. A Interactions
+    API do `@google/genai` nao usa nenhum dos dois: medindo o SDK de verdade
+    contra um servidor local que aceita a conexao e nunca responde, o erro que
+    chega se chama `APIConnectionTimeoutError` e nao tem `.status`.
+
+    Resultado: TODO estouro de prazo caia no caso padrao e virava
+    `indisponivel` -- "o atendimento automatico esta fora do ar". O cliente
+    recebia "espere" para um problema que esperar nao resolve, e quem opera
+    nao tinha como saber que o prazo era a causa.
+
+    Os nomes abaixo sao os do SDK, nao inventados. Se uma atualizacao do
+    pacote trocar algum, este teste e que avisa.
+  */
+  it('reconhece os nomes que o SDK realmente usa para prazo e aborto', () => {
+    // Medido: e o que chega quando o prazo estoura de verdade.
+    expect(traduzirFalha({ name: 'APIConnectionTimeoutError' }).motivo).toBe('tempo');
+    // Lidos no codigo do SDK, para caminhos que nao consegui provocar aqui.
+    expect(traduzirFalha({ name: 'ContinuationTimeoutError' }).motivo).toBe('tempo');
+    expect(traduzirFalha({ name: 'RequestTimeoutError' }).motivo).toBe('tempo');
+    expect(traduzirFalha({ name: 'APIUserAbortError' }).motivo).toBe('tempo');
+    expect(traduzirFalha({ name: 'RequestAbortedError' }).motivo).toBe('tempo');
+
+    // E a queda de conexao SEGUE sendo indisponibilidade: nome parecido,
+    // significado oposto. Medido tambem.
+    expect(traduzirFalha({ name: 'APIConnectionError' }).motivo).toBe('indisponivel');
+  });
+
+  /*
+    Os nomes das classes de erro HTTP, tambem medidos contra um servidor
+    local que devolve cada codigo. Aqui o que classifica e o `.status`, mas o
+    nome entra no registro e e o que quem le reconhece.
+  */
+  it('classifica pelos códigos que o SDK anexa às classes HTTP', () => {
+    expect(traduzirFalha({ name: 'BadRequestError', status: 400 }).motivo).toBe('recusado');
+    expect(traduzirFalha({ name: 'NotFoundError', status: 404 }).motivo).toBe('recusado');
+    expect(traduzirFalha({ name: 'AuthenticationError', status: 401 }).motivo).toBe('nao_configurado');
+    expect(traduzirFalha({ name: 'PermissionDeniedError', status: 403 }).motivo).toBe('nao_configurado');
+    expect(traduzirFalha({ name: 'RateLimitError', status: 429 }).motivo).toBe('limite');
+    expect(traduzirFalha({ name: 'InternalServerError', status: 503 }).motivo).toBe('indisponivel');
+  });
+
+  /*
+    ESTE TESTE NASCEU DE UM DEFEITO EM PRODUCAO.
+
+    A primeira versao mandava tudo o que nao reconhecia para `indisponivel`.
+    A primeira falha real com chave de verdade virou "o atendimento esta fora
+    do ar" -- e ninguem podia saber, nem pelo registro, que o provedor tinha
+    na verdade RECUSADO o pedido. Esperar nao resolvia; so trocar o modelo.
+  */
+  it('separa recusa do provedor (4xx) de queda do provedor (5xx)', () => {
+    // Modelo que nao existe para esta chave, parametro que a API nao aceita.
+    expect(traduzirFalha({ status: 400, message: 'model not found' }).motivo).toBe('recusado');
+    expect(traduzirFalha({ status: 404, message: 'models/x is not found' }).motivo).toBe('recusado');
+    // Nao habilitado para o projeto.
+    expect(traduzirFalha({ status: 400, message: 'API not enabled' }).motivo).toBe('recusado');
+    // Queda de verdade.
+    expect(traduzirFalha({ status: 500 }).motivo).toBe('indisponivel');
+    // Sem codigo nenhum: rede, DNS, conexao recusada.
+    expect(traduzirFalha(new Error('fetch failed')).motivo).toBe('indisponivel');
+  });
+
+  it('o detalhe registrado leva o código, que é a primeira coisa que se olha', () => {
+    expect(traduzirFalha({ status: 404, name: 'ClientError', message: 'nao existe' }).detalhe).toBe(
+      '[404] ClientError: nao existe',
+    );
+    // Erros de rede nao tem status, e alguns SDKs usam `code`.
+    expect(traduzirFalha({ code: 'ENOTFOUND', name: 'Error', message: 'dns' }).detalhe).toBe(
+      '[ENOTFOUND] Error: dns',
+    );
+    expect(traduzirFalha(new Error('solto')).detalhe).toBe('[sem codigo] Error: solto');
   });
 
   it('não carrega a mensagem crua do provedor para fora do detalhe', () => {

@@ -26,6 +26,7 @@ import {
   DataTable,
   Modal,
   PageHeader,
+  Pagination,
   Select,
   Switch,
   Tabs,
@@ -76,7 +77,22 @@ const ABAS = [
 ] as const;
 
 export function PlatformSitesPage() {
-  const sites = useResource('platformSiteApi.list', () => platformSiteApi.list(), []);
+  /*
+    A LISTA E PAGINADA, E A BUSCA ACONTECE NO SERVIDOR.
+
+    Esta tela carregava todos os sites da plataforma de uma vez -- uma linha
+    por site de cliente. Filtrar no navegador exigiria carregar tudo antes, o
+    que e justamente o que nao escala: a busca vai na consulta.
+  */
+  const [pagina, setPagina] = useState(1);
+  const [busca, setBusca] = useState('');
+  const [buscaAplicada, setBuscaAplicada] = useState('');
+
+  const sites = useResource(
+    'platformSiteApi.list',
+    () => platformSiteApi.list({ page: pagina, busca: buscaAplicada }),
+    [pagina, buscaAplicada],
+  );
   const [siteId, setSiteId] = useState<string | null>(null);
 
   const colunas: Array<Column<{ id: string; name: string; tenantName: string; status: SiteStatus; segment: string | null }>> = [
@@ -126,6 +142,41 @@ export function PlatformSitesPage() {
         description="Projetos integrados a plataforma. Configure módulos, campos editáveis, origens e credenciais."
       />
 
+      <form
+        className="flex flex-wrap gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          // Voltar para a primeira pagina: buscar na pagina 7 e nao achar nada
+          // parece lista vazia, e nao resultado de outra pagina.
+          setPagina(1);
+          setBuscaAplicada(busca.trim());
+        }}
+      >
+        <input
+          value={busca}
+          onChange={(e) => setBusca(e.target.value)}
+          placeholder="Buscar por site ou empresa"
+          maxLength={120}
+          className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
+        />
+        <Button type="submit" variant="secondary">
+          Buscar
+        </Button>
+        {buscaAplicada !== '' ? (
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              setBusca('');
+              setBuscaAplicada('');
+              setPagina(1);
+            }}
+          >
+            Limpar
+          </Button>
+        ) : null}
+      </form>
+
       <ResourcePanel resource={sites}>
         {(data) => (
           <Card>
@@ -133,7 +184,17 @@ export function PlatformSitesPage() {
               columns={colunas}
               rows={data.items}
               rowKey={(row) => row.id}
-              empty="Nenhum site cadastrado ainda."
+              empty={
+                buscaAplicada === ''
+                  ? 'Nenhum site cadastrado ainda.'
+                  : `Nenhum site encontrado para “${buscaAplicada}”.`
+              }
+            />
+            <Pagination
+              page={data.page}
+              totalPages={data.totalPages}
+              total={data.total}
+              onChange={setPagina}
             />
           </Card>
         )}

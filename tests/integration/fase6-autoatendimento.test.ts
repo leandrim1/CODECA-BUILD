@@ -72,15 +72,29 @@ describe('reducao de plano: o calculo', () => {
   });
 
   it('conta que NAO cabe: diz o que estoura, quanto, e o que fazer', () => {
+    /*
+      O USO VEM DO LIMITE, E NAO DE UM NUMERO ESCRITO A MAO.
+
+      Este teste usava `contentRecords: 40` contra um Essencial de 20. Quando
+      o Essencial virou 40, o uso passou a CABER -- e o teste deixou de testar
+      o que diz testar: ele procurava o excesso de conteudos, nao achava, e
+      quebrava no acesso a `undefined`. Pior seria se o plano tivesse ficado
+      maior ainda: `blocked` continuaria `true` por causa dos usuarios, e o
+      teste passaria sem exercitar o estouro de conteudo.
+
+      Derivado do limite, ele acompanha qualquer mudanca comercial futura.
+    */
+    const limite = plano('essencial').limits.maxContentRecords;
+    const excedente = 20;
     const r = describePlanChange({
       from: plano('empresas'),
       to: plano('essencial'),
-      usage: { ...semUso, contentRecords: 40, users: 9 },
+      usage: { ...semUso, contentRecords: limite + excedente, users: 9 },
     });
     expect(r.blocked).toBe(true);
     const conteudos = r.limits.find((l) => l.key === 'contentRecords')!;
-    expect(conteudos.current).toBe(40);
-    expect(conteudos.excess).toBe(40 - plano('essencial').limits.maxContentRecords);
+    expect(conteudos.current).toBe(limite + excedente);
+    expect(conteudos.excess).toBe(excedente);
     // A mensagem promete o que o sistema cumpre: nada e apagado.
     expect(conteudos.message).toContain('Nada será apagado');
     expect(r.instructions.join(' ')).toContain('antes de reduzir o plano');
@@ -268,8 +282,19 @@ describe('chaves de integracao', () => {
     const publica = r.body.keys.find((k: { kind: string }) => k.kind === 'publishable');
     expect(publica.token).toBe('pk_abc_def');
 
-    // Emitir continua sendo da CODECA IA, e a tela sabe disso.
-    expect(r.body.canIssue).toBe(false);
+    /*
+      A REGRA MUDOU NA ETAPA 2.
+
+      Esta linha dizia `canIssue: false` com o comentário "emitir continua
+      sendo da CODECA IA". Enquanto a plataforma só servia sites criados pela
+      CODECA, fazia sentido. Deixou de fazer quando ela passou a servir sites
+      de qualquer origem: uma agência que se cadastra precisa conectar sem
+      esperar ninguém. Agora o campo responde à pergunta real -- cabe mais uma
+      chave ativa neste site? Com 2 de 10, cabe.
+    */
+    expect(r.body.canIssue).toBe(true);
+    expect(r.body.activeKeys).toBe(2);
+    expect(r.body.maxActiveKeys).toBe(10);
   });
 
   it('revoga uma chave, e revogar de novo e recusado', async () => {
@@ -326,6 +351,190 @@ describe('chaves de integracao', () => {
 });
 
 // --------------------------------------------------------------- modulos
+
+describe('emitir a propria chave', () => {
+  /*
+    ESTA SEÇÃO NASCEU DE UMA MEDIÇÃO NA ETAPA 2.
+
+    Antes dela, uma conta nova tinha ZERO chaves, a rota de listagem devolvia
+    `canIssue: false` fixo com o aviso "a emissão é feita pela CODECA IA", e o
+    POST respondia 404. Resultado: uma agência ou desenvolvedor que se
+    cadastrasse NÃO CONSEGUIA conectar site nenhum -- a plataforma dependia da
+    CODECA IA para o primeiro passo de cada cliente, que é exatamente a
+    dependência que a Etapa 2 existe para remover.
+  */
+  const rota = (c: RegisteredAccount) => `/api/tenants/${c.tenantId}/integration/keys`;
+
+  it('uma conta nova consegue emitir a primeira chave e conectar o site', async () => {
+    const antes = await conta.client.get(rota(conta));
+    expect(antes.status).toBe(200);
+    expect(antes.body.keys).toHaveLength(0);
+    expect(antes.body.canIssue).toBe(true);
+
+    const emitida = await conta.client.post(rota(conta), { kind: 'publishable', name: 'produção' });
+    expect(emitida.status).toBe(201);
+    expect(emitida.body.key.token).toMatch(/^cb_pub_/);
+
+    /*
+      EMITIR A CHAVE NÃO BASTA -- e foi este teste que mostrou isso.
+
+      A primeira versão parava na linha acima e chamava a API pública. Deu
+      403: uma chave PUBLICÁVEL só autentica se a origem da requisição estiver
+      cadastrada, e cadastrar origem era rota do painel mestre. O cliente
+      ficava com uma chave que não abria nada.
+
+      As duas metades da conexão -- a credencial e o endereço -- têm de ser do
+      cliente. Daí a rota de origens no autoatendimento.
+    */
+    const origens = await conta.client.put(`/api/tenants/${conta.tenantId}/integration/origins`, {
+      origins: [{ origin: 'https://padariaaurora.com.br', note: 'site' }],
+    });
+    expect(origens.status, origens.errorMessage ?? '').toBe(200);
+
+    // Agora sim: a chave do cliente abre a API pública, da origem dele.
+    const publico = await api.app.fetch(
+      new Request('http://localhost/api/v1/site', {
+        headers: {
+          authorization: `Bearer ${emitida.body.key.token}`,
+          origin: 'https://padariaaurora.com.br',
+        },
+      }),
+    );
+    expect(publico.status).toBe(200);
+
+    // E de outra origem, não: a chave publicável fica no código do site, à
+    // vista de qualquer um -- a origem é o que impede que sirva a outro site.
+    const outraOrigem = await api.app.fetch(
+      new Request('http://localhost/api/v1/site', {
+        headers: {
+          authorization: `Bearer ${emitida.body.key.token}`,
+          origin: 'https://site-de-outro.com.br',
+        },
+      }),
+    );
+    expect(outraOrigem.status).toBe(403);
+  });
+
+  it('a origem é normalizada, e endereço inválido é recusado antes de gravar', async () => {
+    const rotaOrigens = `/api/tenants/${conta.tenantId}/integration/origins`;
+
+    const bom = await conta.client.put(rotaOrigens, {
+      origins: [{ origin: 'HTTPS://Exemplo.com.BR/caminho/ignorado', note: '' }],
+    });
+    expect(bom.status, bom.errorMessage ?? '').toBe(200);
+    expect(bom.body.origins[0].origin).toBe('https://exemplo.com.br');
+
+    const ruim = await conta.client.put(rotaOrigens, {
+      origins: [{ origin: 'nao é endereço', note: '' }],
+    });
+    expect(ruim.status).toBe(400);
+
+    // A recusa não apagou o que já estava gravado.
+    const depois = await conta.client.get(rotaOrigens);
+    expect(depois.body.origins).toHaveLength(1);
+  });
+
+  it('as origens de uma empresa não alcançam o site de outra', async () => {
+    await conta.client.put(`/api/tenants/${conta.tenantId}/integration/origins`, {
+      origins: [{ origin: 'https://padariaaurora.com.br', note: '' }],
+    });
+    const daVizinha = await vizinha.client.get(`/api/tenants/${vizinha.tenantId}/integration/origins`);
+    expect(daVizinha.body.origins).toHaveLength(0);
+
+    const atravessando = await vizinha.client.put(`/api/tenants/${conta.tenantId}/integration/origins`, {
+      origins: [{ origin: 'https://invasor.com.br', note: '' }],
+    });
+    expect(atravessando.status).toBe(404);
+  });
+
+  it('a chave secreta sai uma única vez e nunca volta na listagem', async () => {
+    const emitida = await conta.client.post(rota(conta), { kind: 'secret', name: 'servidor' });
+    expect(emitida.status).toBe(201);
+    expect(emitida.body.oneTime).toBe(true);
+    const token = emitida.body.key.token as string;
+    expect(token).toMatch(/^cb_sec_/);
+
+    const lista = await conta.client.get(rota(conta));
+    const corpo = JSON.stringify(lista.body);
+    // O valor completo existiu uma vez. Depois disso, só o hash fica no banco.
+    expect(corpo).not.toContain(token);
+
+    /*
+      E O SEGREDO EM SEPARADO -- recortado por POSIÇÃO, não por `_`.
+
+      O token é `cb_sec_<localizador>_<segredo>`, e as duas últimas partes são
+      base64url, cujo alfabeto INCLUI `_`. Quebrar a string por `_` devolve um
+      fragmento qualquer do segredo, não o segredo: a primeira versão deste
+      teste fazia isso e reprovou contra a palavra "expiresAt", porque o
+      fragmento sorteado foi a letra "x". O localizador tem 12 caracteres.
+    */
+    const segredo = token.slice('cb_sec_'.length + 12 + 1);
+    expect(segredo.length).toBeGreaterThan(20);
+    expect(corpo).not.toContain(segredo);
+  });
+
+  it('a publicável continua consultável; a secreta não', async () => {
+    const pub = await conta.client.post(rota(conta), { kind: 'publishable', name: 'site' });
+    const lista = await conta.client.get(rota(conta));
+    const linha = lista.body.keys.find((k: { id: string }) => k.id === pub.body.key.id);
+    expect(linha.token).toBe(pub.body.key.token);
+  });
+
+  it('a chave emitida pertence ao site DESTA empresa, nunca ao de outra', async () => {
+    await conta.client.post(rota(conta), { kind: 'publishable', name: 'minha' });
+    // A vizinha não vê nada do que a outra emitiu.
+    const daVizinha = await vizinha.client.get(rota(vizinha));
+    expect(daVizinha.body.keys).toHaveLength(0);
+    // E pedir com o identificador da outra empresa não alcança: 404, como em
+    // todo o projeto.
+    const atravessando = await vizinha.client.post(rota(conta), { kind: 'publishable', name: 'roubada' });
+    expect(atravessando.status).toBe(404);
+  });
+
+  it('o teto de chaves ativas é imposto pelo servidor', async () => {
+    for (let i = 0; i < 10; i += 1) {
+      const r = await conta.client.post(rota(conta), { kind: 'publishable', name: `k${i}` });
+      expect(r.status).toBe(201);
+    }
+    const lista = await conta.client.get(rota(conta));
+    expect(lista.body.activeKeys).toBe(10);
+    expect(lista.body.canIssue).toBe(false);
+
+    const passou = await conta.client.post(rota(conta), { kind: 'publishable', name: 'décima primeira' });
+    expect(passou.status).toBe(409);
+
+    // Revogar libera uma vaga: o teto é de credencial viva, não de histórico.
+    await conta.client.delete(`${rota(conta)}/${lista.body.keys[0].id}`);
+    const depois = await conta.client.post(rota(conta), { kind: 'publishable', name: 'no lugar' });
+    expect(depois.status).toBe(201);
+  });
+
+  it('quem não gerencia integração não emite', async () => {
+    const visitante = await registerAccount(api, {
+      email: 'visitante@terceira.com.br',
+      companyName: 'Terceira',
+    });
+    await verifyEmail(api, visitante);
+    // Sem vínculo com a empresa da conta: não alcança a rota dela.
+    const r = await visitante.client.post(rota(conta), { kind: 'publishable', name: 'x' });
+    expect(r.status).toBe(404);
+  });
+
+  it('recusa tipo de chave que não existe', async () => {
+    const r = await conta.client.post(rota(conta), { kind: 'master', name: 'x' });
+    expect(r.status).toBe(422);
+  });
+
+  it('a emissão fica registrada na auditoria, sem o token', async () => {
+    const emitida = await conta.client.post(rota(conta), { kind: 'secret', name: 'auditada' });
+    const logs = await api.db
+      .select()
+      .from(schema.auditLogs)
+      .where(eq(schema.auditLogs.entityId, emitida.body.key.id));
+    expect(logs).toHaveLength(1);
+    expect(JSON.stringify(logs[0]!.metadata)).not.toContain(emitida.body.key.token);
+  });
+});
 
 describe('modulos', () => {
   it('lista o que esta ligado, e as dependencias reais', async () => {

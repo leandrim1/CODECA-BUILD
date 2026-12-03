@@ -525,7 +525,12 @@ export function buildOpenApiDocument(options: OpenApiOptions): Record<string, un
       title: 'CODECA Build - API pública',
       version: options.version ?? '1.0.0',
       description:
-        'Conteúdo dos sites desenvolvidos pela CODECA IA. Autenticada por chave '
+        'Conteúdo administrado na CODECA Build, para sites de qualquer tecnologia '
+        + '— React, Next.js, Vite, HTML estático ou qualquer cliente que faça '
+        + 'requisição HTTP. O site não precisa ter sido criado pela CODECA IA: '
+        + 'quem administra a conta emite a chave e cadastra o endereço do site no '
+        + 'próprio painel, em Integração.\n\n'
+        + 'Autenticada por chave '
         + 'de integração do site: a **publicável** (`cb_pub_...`) lê o publicado e '
         + 'pode enviar o formulário de contato; a **secreta** (`cb_sec_...`) lê '
         + 'também rascunho e prévia e nunca deve ir para o navegador.\n\n'

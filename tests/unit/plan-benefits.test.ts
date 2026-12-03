@@ -27,9 +27,9 @@ describe('planBenefits: a proposta comercial, a partir dos dados', () => {
 
   it('Essencial: sem painel, o conteudo e gerido pela CODECA IA', () => {
     expect(planBenefits(plano('essencial'))).toEqual([
-      'Até 20 conteúdos cadastrados',
+      'Até 40 conteúdos cadastrados',
       'Até 2 usuários vinculados',
-      '500 MB de armazenamento',
+      '2 GB de armazenamento',
       '1 domínio próprio',
       'Site personalizado',
       'Gestão de conteúdo pela CODECA IA',
@@ -38,9 +38,9 @@ describe('planBenefits: a proposta comercial, a partir dos dados', () => {
 
   it('Profissional', () => {
     expect(planBenefits(plano('profissional'))).toEqual([
-      'Até 100 conteúdos cadastrados',
+      'Até 300 conteúdos cadastrados',
       'Até 5 usuários vinculados',
-      '2 GB de armazenamento',
+      '10 GB de armazenamento',
       '1 domínio próprio',
       'Site personalizado',
       'Painel administrativo CODECA Build',
@@ -122,7 +122,34 @@ describe('formatStorage', () => {
 describe('os planos de fabrica: a regra comercial', () => {
   it('limite geral de conteudos e crescente e igual ao combinado', () => {
     const por = Object.fromEntries(DEFAULT_PLANS.map((p) => [p.code, p.limits.maxContentRecords]));
-    expect(por).toEqual({ trial: 5, essencial: 20, profissional: 100, empresas: 400 });
+    expect(por).toEqual({ trial: 5, essencial: 40, profissional: 300, empresas: 400 });
+  });
+
+  /*
+    O ARMAZENAMENTO DEIXOU DE SER CRESCENTE, E ISSO E DELIBERADO.
+
+    Com o Profissional em 10 GB, ele EMPATA com o Empresas. Nao e erro de
+    digitacao: os numeros vieram de quem define o produto, e o Empresas se
+    diferencia por usuarios (15 contra 5), dominios (3 contra 1) e hospedagem
+    incluida -- nao por espaco.
+
+    Este teste existe para o empate ser uma escolha registrada e nao uma
+    surpresa. Se o Empresas ganhar mais espaco depois, e aqui que se ajusta.
+  */
+  it('armazenamento: Profissional empata com Empresas, por decisao comercial', () => {
+    const por = Object.fromEntries(DEFAULT_PLANS.map((p) => [p.code, p.limits.storageBytes]));
+    const GB = 1024 * 1024 * 1024;
+    expect(por).toEqual({ trial: 200 * 1024 * 1024, essencial: 2 * GB, profissional: 10 * GB, empresas: 10 * GB });
+    expect(por.profissional).toBe(por.empresas);
+  });
+
+  it('o que diferencia o Empresas do Profissional nao e espaco', () => {
+    const prof = DEFAULT_PLANS.find((p) => p.code === 'profissional')!.limits;
+    const emp = DEFAULT_PLANS.find((p) => p.code === 'empresas')!.limits;
+    expect(emp.maxUsers).toBeGreaterThan(prof.maxUsers);
+    expect(emp.maxDomains).toBeGreaterThan(prof.maxDomains);
+    expect(emp.features).toContain('included_hosting');
+    expect(prof.features).not.toContain('included_hosting');
   });
 
   it('os precos nao mudaram', () => {

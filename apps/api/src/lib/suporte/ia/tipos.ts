@@ -45,6 +45,17 @@ export type MotivoDaFalha =
   | 'nao_configurado'
   /** O provedor recusou por cota ou limite de uso. */
   | 'limite'
+  /**
+   * O provedor RECUSOU o pedido: modelo inexistente, parametro invalido,
+   * recurso nao habilitado para a chave.
+   *
+   * Separado de `indisponivel` porque a acao e outra. "Fora do ar" se
+   * resolve esperando; recusa nao -- alguem precisa trocar o modelo ou a
+   * configuracao. Na primeira versao os dois caiam no mesmo motivo, e a
+   * primeira falha real em producao apareceu como "fora do ar" sem que
+   * ninguem pudesse saber que era outra coisa.
+   */
+  | 'recusado'
   /** O provedor esta fora, instavel ou recusou a conexao. */
   | 'indisponivel'
   /** Demorou mais que o teto. */

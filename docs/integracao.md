@@ -1,7 +1,44 @@
 # Integracao de um site com o CODECA Build
 
-Como um site desenvolvido pela CODECA IA passa a consumir o conteudo da
-plataforma. O SDK vem na etapa 6; o que esta aqui ja funciona por HTTP.
+Como um site passa a consumir o conteudo da plataforma -- **qualquer site**,
+em qualquer tecnologia que faca requisicao HTTP: React, Next.js, Vite, HTML
+estatico, WordPress, aplicativo. O SDK facilita; o que esta aqui funciona por
+HTTP puro.
+
+O site **nao precisa ter sido criado pela CODECA IA**.
+
+---
+
+## 0. Conectar um site, do zero
+
+Quem administra a conta faz as duas coisas sozinho, em **Painel -> Integracao**.
+Nenhuma delas depende da CODECA IA.
+
+| Passo | Onde | Por que e necessario |
+| --- | --- | --- |
+| 1. Emitir a chave | aba **Chaves de acesso** | E a credencial que identifica o site |
+| 2. Cadastrar o endereco | aba **Enderecos do site** | A chave publicavel so vale a partir dele |
+
+**As duas, nao uma.** Emitir a chave e deixar o endereco de fora da uma
+credencial que responde `403` com "este site ainda nao tem origem autorizada".
+Foi exatamente assim que o defeito apareceu num teste: a chave era emitida e a
+API recusava. Ver a secao 2.
+
+Rotas, para quem integra por API em vez da tela:
+
+```
+POST /api/tenants/:tenantId/integration/keys     { kind, name }
+PUT  /api/tenants/:tenantId/integration/origins  { origins: [{ origin, note }] }
+```
+
+Dois limites impostos pelo servidor, nao pela tela:
+
+- **10 chaves ativas por site.** Revogada ou expirada nao conta; a chave em
+  carencia de rotacao conta, porque ainda autentica.
+- **25 enderecos por site.** `PUT` substitui o conjunto inteiro: o que ficar
+  de fora e removido.
+
+A emissao fica no registro de auditoria, sem o token.
 
 ---
 
@@ -175,7 +212,7 @@ que chega pode ser exibido.
 #### `customFields`: o que e deste projeto e de mais nenhum
 
 Imoveis, obras, servicos, produtos, depoimentos e equipe trazem um objeto
-`customFields`. Nele ficam os campos que a CODECA IA definiu **para este
+`customFields`. Nele ficam os campos definidos **para este
 site** -- o "CRECI" de uma imobiliaria, o "Registro profissional" de uma
 clinica. Um site sem campo definido recebe `{}`; o campo nunca vem ausente.
 

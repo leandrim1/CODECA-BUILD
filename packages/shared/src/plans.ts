@@ -144,9 +144,9 @@ export const DEFAULT_PLANS: readonly PlanSeed[] = [
     priceCents: 1590,
     limits: {
       maxUsers: 2,
-      maxContentRecords: 20,
+      maxContentRecords: 40,
       maxDomains: 1,
-      storageBytes: 500 * MB,
+      storageBytes: 2 * 1024 * MB,
       /**
        * **Sem `cms_panel`**: este plano nao inclui o painel de conteudo.
        *
@@ -170,9 +170,9 @@ export const DEFAULT_PLANS: readonly PlanSeed[] = [
     priceCents: 5990,
     limits: {
       maxUsers: 5,
-      maxContentRecords: 100,
+      maxContentRecords: 300,
       maxDomains: 1,
-      storageBytes: 2 * 1024 * MB,
+      storageBytes: 10 * 1024 * MB,
       features: ['cms_panel', 'custom_domain', 'lead_export'],
     },
     billing: {

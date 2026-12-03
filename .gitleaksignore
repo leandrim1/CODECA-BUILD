@@ -1,0 +1,30 @@
+# Achados da varredura de segredos que NAO sao segredo.
+#
+# Cada linha e uma impressao digital: commit:arquivo:regra:linha. Ignorar por
+# impressao digital e deliberadamente estreito -- vale para aquele achado
+# naquele commit, e nao abre excecao para o arquivo, para a regra nem para o
+# futuro. Uma chave de verdade colada amanha no mesmo arquivo, na mesma linha,
+# em qualquer commit novo, continua reprovando.
+#
+# Se algum dia uma chave DE VERDADE aparecer aqui, a resposta nao e esta
+# lista: e rotacionar a chave. Historico reescrito nao desfaz um vazamento, e
+# o GitHub mantem commits force-pushed alcancaveis por SHA.
+#
+# ----------------------------------------------------------------------------
+#
+# generic-api-key em tests/integration/base-de-conhecimento-admin.test.ts:448
+#
+# Uma chave INVENTADA, com o formato de chave do Google, escrita para provar
+# que `semSegredo` apaga esse formato antes de a mensagem do provedor chegar a
+# tela do painel mestre. O teste de nao vazar segredo foi barrado por parecer
+# um segredo.
+#
+# A varredura esta CERTA em acusar: um scanner que soubesse distinguir chave
+# inventada de chave real nao serviria para nada, porque bastaria ao vazamento
+# parecer falso. Por isso o achado nao foi tratado como defeito da ferramenta.
+#
+# O codigo de hoje monta esse valor em pedacos (ver o comentario no proprio
+# teste), entao nenhuma linha do arquivo casa mais com o padrao -- esta
+# excecao cobre so o passado e nunca cresce. Ela existe porque a varredura le
+# o HISTORICO do intervalo do PR, e o commit abaixo guarda o literal.
+dd64c49434db6df965b0256a457e27c4165b791a:tests/integration/base-de-conhecimento-admin.test.ts:generic-api-key:448
