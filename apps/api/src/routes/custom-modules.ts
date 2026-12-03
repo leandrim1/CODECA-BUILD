@@ -2,8 +2,13 @@ import { and, asc, desc, eq, ilike, schema, sql } from '@codeca/database';
 import { comVagaDeConteudo } from '../lib/content-slot.js';
 import {
   AppError,
+  MAX_CUSTOM_FIELDS_PER_MODULE,
+  MAX_CUSTOM_MODULES_PER_SITE,
   contentQuerySchema,
   customDocumentInputSchema,
+  customFieldDefinitionSchema,
+  customModuleInputSchema,
+  customModuleUpdateSchema,
   customRecordInputSchema,
   customRecordUpdateSchema,
   paginate,
@@ -17,14 +22,23 @@ import {
   created,
   noContent,
   ok,
+  parseJsonBody,
   parseJsonBodyWithRaw,
+  parseJsonPatch,
   parseJsonPatchWithRaw,
   parseParams,
   parseQuery,
 } from '../lib/http.js';
 import {
+  alterarTipoDeConteudo,
+  criarTipoDeConteudo,
+  definirCamposDoModulo,
+  removerTipoDeConteudo,
+} from '../lib/tipos-de-conteudo.js';
+import {
   assertCustomModule,
   loadCustomModules,
+  toCustomModuleView,
   mergeRecordData,
   parseRecordData,
   uniqueRecordSlug,
@@ -99,6 +113,190 @@ export function customModuleRoutes() {
         })),
     });
   });
+
+  // ------------------------------------------- tipos de conteudo do cliente
+
+  /*
+    O CLIENTE DEFINE OS PROPRIOS TIPOS DE CONTEUDO.
+
+    Ate a etapa 3 isto era so do painel mestre: o cliente escrevia REGISTROS
+    num modulo proprio, mas nao podia criar o modulo. Uma escola que quisesse
+    "Turmas" e uma oficina que quisesse "Orcamentos" dependiam da CODECA IA
+    para a primeira configuracao -- e e justamente disso que a plataforma
+    deixou de depender na etapa 2.
+
+    As regras sao as MESMAS do painel mestre, porque sao a mesma funcao:
+    `lib/tipos-de-conteudo.ts`. Duas copias divergiriam na primeira correcao
+    feita so em um dos lados.
+
+    ## Por que `integration:manage`, e nao `content:write`
+
+    Criar um tipo de conteudo nao e escrever conteudo: e criar uma rota nova
+    na API publica (`/api/v1/custom/<chave>`) que o codigo do site passa a
+    consumir. Quem edita texto e imagem nao deveria poder mudar o contrato que
+    o site le -- isso e decisao de quem administra a integracao, que e a mesma
+    capacidade que liga e desliga modulo e cuida das chaves.
+
+    ## Por que uma superficie separada da listagem do menu
+
+    `GET /custom-modules` devolve so os HABILITADOS, porque e o que monta o
+    menu. Para gerenciar e preciso ver o desabilitado tambem -- senao desligar
+    um tipo o faria desaparecer da propria tela que o desligou, sem caminho de
+    volta.
+  */
+  app.get('/:tenantId/tipos-de-conteudo', requireCapability('integration:read'), async (c) => {
+    const ctx = c.get('ctx');
+    const tenant = c.get('tenant');
+    const state = await loadCustomModules(ctx.db, tenant.siteId);
+
+    const contagens = await ctx.db
+      .select({
+        moduleKey: schema.customRecords.moduleKey,
+        total: sql<number>`cast(count(*) as int)`,
+      })
+      .from(schema.customRecords)
+      .where(eq(schema.customRecords.siteId, tenant.siteId))
+      .groupBy(schema.customRecords.moduleKey);
+    const porModulo = new Map(contagens.map((l) => [l.moduleKey, l.total]));
+
+    return ok(c, {
+      // Habilitados E desabilitados: ver o comentario acima.
+      items: state.modules.map((modulo) => ({
+        ...toCustomModuleView(modulo, state.overrides),
+        /** Quantos registros existem. Zero e a condicao para poder apagar. */
+        records: porModulo.get(modulo.key) ?? 0,
+      })),
+      maxModules: MAX_CUSTOM_MODULES_PER_SITE,
+      maxFieldsPerModule: MAX_CUSTOM_FIELDS_PER_MODULE,
+    });
+  });
+
+  app.post('/:tenantId/tipos-de-conteudo', requireCapability('integration:manage'), async (c) => {
+    const ctx = c.get('ctx');
+    const tenant = c.get('tenant');
+    const entrada = await parseJsonBody(c, customModuleInputSchema);
+
+    const { moduleId, view } = await criarTipoDeConteudo(
+      // Do contexto ja verificado, nunca do corpo da requisicao.
+      { db: ctx.db, tenantId: tenant.tenantId, siteId: tenant.siteId },
+      entrada,
+    );
+
+    await auditFromContext(c, {
+      action: AUDIT_ACTIONS.siteCustomModuleCreated,
+      entityType: 'site_custom_module',
+      entityId: moduleId,
+      tenantId: tenant.tenantId,
+      metadata: { key: entrada.key, name: entrada.name, kind: entrada.kind, origem: 'autoatendimento' },
+    });
+
+    return created(c, { module: view });
+  });
+
+  app.patch(
+    '/:tenantId/tipos-de-conteudo/:moduleKey',
+    requireCapability('integration:manage'),
+    async (c) => {
+      const ctx = c.get('ctx');
+      const tenant = c.get('tenant');
+      const { moduleKey } = parseParams(c, paramsModulo);
+      const entrada = await parseJsonPatch(c, customModuleUpdateSchema);
+
+      const { moduleId, view, antes } = await alterarTipoDeConteudo(
+        { db: ctx.db, tenantId: tenant.tenantId, siteId: tenant.siteId },
+        moduleKey,
+        entrada,
+      );
+
+      await auditFromContext(c, {
+        action: AUDIT_ACTIONS.siteCustomModuleUpdated,
+        entityType: 'site_custom_module',
+        entityId: moduleId,
+        tenantId: tenant.tenantId,
+        metadata: {
+          key: moduleKey,
+          enabled: view.enabled,
+          wasEnabled: antes.enabled,
+          origem: 'autoatendimento',
+        },
+      });
+
+      return ok(c, { module: view });
+    },
+  );
+
+  app.delete(
+    '/:tenantId/tipos-de-conteudo/:moduleKey',
+    requireCapability('integration:manage'),
+    async (c) => {
+      const ctx = c.get('ctx');
+      const tenant = c.get('tenant');
+      const { moduleKey } = parseParams(c, paramsModulo);
+
+      const { moduleId, name } = await removerTipoDeConteudo(
+        { db: ctx.db, tenantId: tenant.tenantId, siteId: tenant.siteId },
+        moduleKey,
+      );
+
+      await auditFromContext(c, {
+        action: AUDIT_ACTIONS.siteCustomModuleDeleted,
+        entityType: 'site_custom_module',
+        entityId: moduleId,
+        tenantId: tenant.tenantId,
+        // A trilha diz explicitamente que nao havia conteudo a perder.
+        metadata: { key: moduleKey, name, recordsDeleted: 0, origem: 'autoatendimento' },
+      });
+
+      return noContent(c);
+    },
+  );
+
+  /**
+   * Os campos de um tipo de conteudo deste site.
+   *
+   * Substitui o conjunto inteiro. Campo removido aqui sai do painel e da API
+   * publica, mas o VALOR ja escrito continua no registro: redefinir a mesma
+   * chave traz de volta. Nenhum caminho desta plataforma apaga conteudo de
+   * cliente por efeito colateral.
+   */
+  app.put(
+    '/:tenantId/tipos-de-conteudo/:moduleKey/campos',
+    requireCapability('integration:manage'),
+    async (c) => {
+      const ctx = c.get('ctx');
+      const tenant = c.get('tenant');
+      const { moduleKey } = parseParams(c, paramsModulo);
+      const entrada = await parseJsonBody(
+        c,
+        z.object({
+          fields: z.array(customFieldDefinitionSchema).max(MAX_CUSTOM_FIELDS_PER_MODULE),
+        }),
+      );
+
+      await definirCamposDoModulo(
+        { db: ctx.db, tenantId: tenant.tenantId, siteId: tenant.siteId },
+        moduleKey,
+        entrada.fields,
+      );
+
+      await auditFromContext(c, {
+        action: AUDIT_ACTIONS.siteCustomFieldsConfigured,
+        entityType: 'site_custom_fields',
+        entityId: tenant.siteId,
+        tenantId: tenant.tenantId,
+        metadata: {
+          moduleKey,
+          fields: entrada.fields.map((campo) => campo.fieldKey),
+          valuesDeleted: false,
+          origem: 'autoatendimento',
+        },
+      });
+
+      const state = await loadCustomModules(ctx.db, tenant.siteId);
+      const modulo = state.modules.find((m) => m.key === moduleKey);
+      return ok(c, { module: modulo ? toCustomModuleView(modulo, state.overrides) : null });
+    },
+  );
 
   // ------------------------------------------------------------- listagem
 

@@ -265,6 +265,61 @@ export const selfServiceApi = {
       `/api/tenants/${tenantId}/integration/origins`,
       { origins },
     ),
+  /**
+   * Os tipos de conteudo proprios do site.
+   *
+   * Devolve habilitados E desabilitados -- a tela de gerenciar precisa dos
+   * dois, senao desligar um tipo o faria desaparecer da propria tela.
+   */
+  contentTypes: (tenantId: string) =>
+    api.get<{
+      items: Array<{
+        key: string;
+        name: string;
+        description: string;
+        kind: 'collection' | 'document';
+        icon: string;
+        sortOrder: number;
+        enabled: boolean;
+        records: number;
+        fields: Array<{
+          fieldKey: string;
+          label: string;
+          type: string;
+          required: boolean;
+          help: string;
+          options: string[];
+          editable: boolean;
+        }>;
+      }>;
+      maxModules: number;
+      maxFieldsPerModule: number;
+    }>(`/api/tenants/${tenantId}/tipos-de-conteudo`),
+  createContentType: (
+    tenantId: string,
+    corpo: { key: string; name: string; description: string; kind: 'collection' | 'document' },
+  ) => api.post<{ module: { key: string } }>(`/api/tenants/${tenantId}/tipos-de-conteudo`, corpo),
+  updateContentType: (
+    tenantId: string,
+    moduleKey: string,
+    corpo: { name?: string; description?: string; enabled?: boolean },
+  ) =>
+    api.patch<{ module: { key: string } }>(
+      `/api/tenants/${tenantId}/tipos-de-conteudo/${moduleKey}`,
+      corpo,
+    ),
+  deleteContentType: (tenantId: string, moduleKey: string) =>
+    api.delete<void>(`/api/tenants/${tenantId}/tipos-de-conteudo/${moduleKey}`),
+  /** Substitui o conjunto de campos. O valor ja escrito nao e apagado. */
+  saveContentTypeFields: (
+    tenantId: string,
+    moduleKey: string,
+    fields: Array<{ fieldKey: string; label: string; type: string; required: boolean }>,
+  ) =>
+    api.put<{ module: unknown }>(
+      `/api/tenants/${tenantId}/tipos-de-conteudo/${moduleKey}/campos`,
+      { fields },
+    ),
   revokeKey: (tenantId: string, keyId: string) =>
     api.delete<{ revoked: true }>(`/api/tenants/${tenantId}/integration/keys/${keyId}`),
   rotateKey: (tenantId: string, keyId: string, graceMinutes: number) =>
