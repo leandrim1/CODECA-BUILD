@@ -134,10 +134,20 @@ nenhum dos dois.** Todo estouro de prazo caía no caso padrão e virava
 `indisponivel` — o cliente recebia "espere" para um problema que esperar não
 resolve, e quem opera não tinha como saber que o prazo era a causa.
 
-Agravante: `SUPORTE_IA_TIMEOUT_MS` vale **15000 ms**, metade do padrão do
-próprio SDK (**30000 ms**), num modelo que pensa e com cinco trechos no
-prompt. Se o motivo que aparecer no "Testar agora" for `tempo`, é aqui que se
-mexe — o campo **Tempo máximo de espera** na mesma tela.
+Agravante, já corrigido: `SUPORTE_IA_TIMEOUT_MS` valia **15000 ms**, metade do
+padrão do próprio SDK, num modelo que pensa e com cinco trechos no prompt.
+Hoje vale **30000 ms**, o mesmo que o SDK assume.
+
+O raciocínio antigo — "acima de quinze segundos quem escreveu já acha que
+travou" — não estava errado sobre a **percepção**; estava errado sobre o
+remédio. Cortar o prazo não faz a resposta chegar mais rápido: faz ela não
+chegar. Quem espera vinte segundos e recebe a resposta sai melhor servido do
+que quem espera quinze e recebe um recado de indisponibilidade.
+
+Cabe na função: `maxDuration` é 60 s em `vercel.json`.
+
+Se ainda aparecer `tempo` no "Testar agora", o campo a subir é **Tempo máximo
+de espera**, na mesma tela — e o valor da tela vence o do ambiente.
 
 Os nomes estão fixados num teste. Uma atualização do pacote que troque algum
 reprova a suíte, em vez de voltar a classificar prazo como queda.
@@ -194,7 +204,7 @@ Nada é obrigatório. Sem chave, o suporte segue inteiro pelo chamado.
 | `GEMINI_API_KEY` | vazia | Sem ela, o assistente não aparece. **Só no servidor** |
 | `GEMINI_MODEL` | `gemini-3.8-flash` | Trocar de modelo sem publicar código |
 | `SUPORTE_IA_ATIVO` | `true` | Desliga sem remover a chave |
-| `SUPORTE_IA_TIMEOUT_MS` | `15000` | Teto de espera. Acima disso quem escreveu já achou que travou, e esperar mais só adia a oferta de falar com uma pessoa |
+| `SUPORTE_IA_TIMEOUT_MS` | `30000` | Teto de espera, igual ao padrão do SDK do provedor. Ficar abaixo dele fazia prazo estourado virar "fora do ar" |
 
 Em produção a chave vive nas Environment Variables da Vercel, como
 *Sensitive*. Nunca em `VITE_*`, nunca devolvida por rota, nunca em registro.
