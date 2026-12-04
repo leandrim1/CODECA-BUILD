@@ -1,4 +1,14 @@
-import { and, asc, count, desc, eq, inArray, schema, type Database } from '@codeca/database';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  schema,
+  type Database,
+} from '@codeca/database';
 import {
   AppError,
   FORA_DO_INSTANTANEO,
@@ -367,4 +377,220 @@ export async function apagarComVersao<T extends Record<string, unknown>>(
 
     return linha;
   });
+}
+
+/**
+ * Em qual tabela cada entidade versionada vive.
+ *
+ * Existe para a restauracao saber onde escrever. A lista fechada de
+ * `ENTIDADES_VERSIONADAS` e o contrato; este mapa e a ponte para o banco, e
+ * o compilador exige que ele cubra todas -- uma entidade nova sem destino
+ * nao compila, em vez de gravar historico que nunca restaura.
+ */
+const TABELA_DA_ENTIDADE = {
+  property: schema.properties,
+  project: schema.projects,
+  service: schema.services,
+  testimonial: schema.testimonials,
+  team_member: schema.teamMembers,
+  faq: schema.faqs,
+  product: schema.products,
+  category: schema.categories,
+  gallery: schema.galleries,
+  banner: schema.banners,
+  custom_record: schema.customRecords,
+  content_document: schema.contentDocuments,
+} as const satisfies Record<EntidadeVersionada, unknown>;
+
+/**
+ * A chave de modulo que o SITE conhece, por entidade.
+ *
+ * O aviso de publicacao leva `moduleKey`, e o site do cliente usa esse valor
+ * para saber o que invalidar. Mandar um nome interno -- "property",
+ * "conteudo" -- seria mandar algo que o site nao reconhece: o aviso chegaria
+ * e nao serviria para nada.
+ *
+ * `null` nos dois casos em que a chave esta no proprio registro, e nao no
+ * tipo: um modulo proprio tem a sua (`module_key`), e um documento tambem.
+ */
+const MODULO_DA_ENTIDADE: Record<EntidadeVersionada, string | null> = {
+  property: 'imoveis',
+  project: 'obras',
+  service: 'servicos',
+  testimonial: 'depoimentos',
+  team_member: 'equipe',
+  faq: 'faq',
+  product: 'produtos',
+  category: 'categorias',
+  gallery: 'galerias',
+  banner: 'banners',
+  custom_record: null,
+  content_document: null,
+};
+
+/**
+ * Escreve o instantaneo de uma versao de volta no registro.
+ *
+ * ## A restauracao gera versao propria
+ *
+ * Antes de sobrescrever, o estado ATUAL e guardado com origem `restauracao`.
+ * Entao restaurar e desfazivel: quem restaurou a versao errada volta. Sem
+ * isso, a tela que existe para consertar erro seria capaz de criar um erro
+ * sem volta -- o oposto do proposito.
+ *
+ * ## O filtro de colunas nao e zelo excessivo
+ *
+ * Um instantaneo guardado hoje pode conter uma coluna que uma migracao de
+ * amanha remove, ou pode nao ter uma coluna criada depois. Escrever a chave
+ * desconhecida falharia a gravacao inteira, e o cliente veria "nao foi
+ * possivel restaurar" sem saber por que. Entao o instantaneo e filtrado
+ * pelas colunas que a tabela tem AGORA, e a resposta diz quais campos foram
+ * ignorados -- a tela mostra, em vez de a plataforma fingir que restaurou
+ * tudo.
+ *
+ * ## Registro apagado nao e re-criado aqui
+ *
+ * A versao de uma exclusao existe (ver `apagarComVersao`), e tecnicamente
+ * daria para re-inserir com o id original. Nao faco: re-criar consome vaga de
+ * conteudo, e uma re-criacao que ignorasse o teto do plano seria defeito de
+ * cobranca -- a mesma classe que a auditoria de 23/11 encontrou na contagem
+ * de conteudos. Desfazer exclusao e capacidade propria, com a pergunta do
+ * limite respondida, e nao efeito colateral desta rota.
+ */
+export async function restaurarVersao(input: {
+  db: Database;
+  tenantId: string;
+  siteId: string;
+  versaoId: string;
+  ator: Ator;
+}): Promise<{
+  entityType: EntidadeVersionada;
+  entityId: string;
+  /** A chave que o site conhece, para o aviso de publicacao. */
+  moduleKey: string;
+  camposRestaurados: string[];
+  /** Campos do instantaneo que a tabela nao tem mais. A tela mostra. */
+  camposIgnorados: string[];
+}> {
+  const versao = await lerVersao({
+    db: input.db,
+    tenantId: input.tenantId,
+    siteId: input.siteId,
+    versaoId: input.versaoId,
+  });
+
+  const tabela = TABELA_DA_ENTIDADE[versao.entityType];
+  if (!tabela) throw AppError.badRequest('Este tipo de conteúdo não pode ser restaurado.');
+
+  /*
+    As colunas que a tabela tem AGORA.
+
+    Servem a duas coisas: filtrar o instantaneo (ver o comentario acima) e dar
+    as colunas `id`/`tenantId` ja tipadas pelo Drizzle para o `where`. A
+    alternativa -- alcancar `tabela.id` direto -- nao compila sobre a uniao
+    de doze tabelas.
+  */
+  const colunasDaTabela = getTableColumns(tabela) as unknown as Record<string, never>;
+  const colunas = new Set(Object.keys(colunasDaTabela));
+  const fora = new Set<string>(FORA_DO_INSTANTANEO);
+
+  const camposRestaurados: string[] = [];
+  const camposIgnorados: string[] = [];
+  const valores: Record<string, unknown> = {};
+  for (const [chave, valor] of Object.entries(versao.instantaneo)) {
+    if (fora.has(chave)) continue;
+    if (!colunas.has(chave)) {
+      camposIgnorados.push(chave);
+      continue;
+    }
+    /*
+      A VOLTA DO JSONB PERDE O TIPO DAS DATAS.
+
+      O instantaneo foi gravado em JSONB, e ali uma `Date` virou texto ISO.
+      Escrever esse texto de volta numa coluna de timestamp falha com
+      "value.toISOString is not a function" -- a restauracao inteira quebrava
+      com 500, e o cliente lia "ocorreu um erro inesperado".
+
+      So um teste de ponta a ponta pegaria isto: tipo nenhum reclama, porque o
+      instantaneo e `Record<string, unknown>` dos dois lados.
+    */
+    const coluna = colunasDaTabela[chave] as unknown as { dataType?: string } | undefined;
+    valores[chave] =
+      coluna?.dataType === 'date' && typeof valor === 'string' ? new Date(valor) : valor;
+    camposRestaurados.push(chave);
+  }
+
+  if (camposRestaurados.length === 0) {
+    throw AppError.badRequest(
+      'Nada a restaurar: nenhum campo desta versão existe mais neste tipo de conteúdo.',
+    );
+  }
+
+  let moduleKey = MODULO_DA_ENTIDADE[versao.entityType] ?? '';
+
+  await input.db.transaction(async (tx) => {
+    /*
+      O estado atual, lido DENTRO da transacao.
+
+      Ler fora deixaria uma janela em que outra pessoa grava entre a leitura e
+      a escrita: a versao guardaria um estado que nunca existiu imediatamente
+      antes da restauracao, e o "desfazer o desfazer" devolveria o valor
+      errado.
+    */
+    const [atual] = await tx
+      .select()
+      .from(tabela)
+      .where(
+        and(
+          eq(colunasDaTabela.id, versao.entityId as never),
+          // Por empresa tambem: restaurar atravessando empresa seria o pior
+          // defeito possivel aqui.
+          eq(colunasDaTabela.tenantId, input.tenantId as never),
+        ),
+      );
+    if (!atual) {
+      throw AppError.notFound(
+        'O registro desta versão não existe mais. Desfazer exclusão não é feito por aqui.',
+      );
+    }
+
+    /*
+      Modulo proprio e documento guardam a chave no proprio registro: a do
+      tipo nao serve, porque um site pode ter dez modulos proprios e o aviso
+      precisa dizer qual deles mudou.
+    */
+    if (moduleKey === '') {
+      moduleKey = String((atual as Record<string, unknown>).moduleKey ?? '');
+    }
+
+    await registrarVersao({
+      db: tx,
+      tenantId: input.tenantId,
+      siteId: input.siteId,
+      entityType: versao.entityType,
+      entityId: versao.entityId,
+      anterior: atual as Record<string, unknown>,
+      proximo: valores,
+      ator: input.ator,
+      origem: 'restauracao',
+    });
+
+    await tx
+      .update(tabela)
+      .set({ ...valores, updatedAt: new Date() } as never)
+      .where(
+        and(
+          eq(colunasDaTabela.id, versao.entityId as never),
+          eq(colunasDaTabela.tenantId, input.tenantId as never),
+        ),
+      );
+  });
+
+  return {
+    entityType: versao.entityType,
+    entityId: versao.entityId,
+    moduleKey,
+    camposRestaurados,
+    camposIgnorados,
+  };
 }

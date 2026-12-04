@@ -27,6 +27,7 @@ import { leadRoutes } from './routes/leads.js';
 import { platformBaseRoutes } from './routes/platform-base.js';
 import { platformChamadosRoutes } from './routes/platform-chamados.js';
 import { suporteConversaRoutes } from './routes/suporte-conversa.js';
+import { historicoRoutes } from './routes/historico.js';
 import { suporteRoutes } from './routes/suporte.js';
 import { mediaRoutes } from './routes/media.js';
 import { moduleRoutes } from './routes/modules.js';
@@ -209,6 +210,7 @@ export function createApp(options: CreateAppOptions = {}) {
   tenantScoped.route('/', bannerRoutes());
   tenantScoped.route('/', mediaRoutes());
   tenantScoped.route('/', leadRoutes());
+  tenantScoped.route('/', historicoRoutes());
   tenantScoped.route('/', suporteRoutes());
   tenantScoped.route('/', suporteConversaRoutes());
   tenantScoped.route('/', domainRoutes());
