@@ -64,7 +64,20 @@ describe('base32', () => {
 });
 
 describe('conferência de código', () => {
-  const segredo = generateTotpSecret();
+  /*
+    SEGREDO FIXO, E NAO GERADO.
+
+    Com `generateTotpSecret()` aqui, o teste era instavel por construcao: um
+    codigo de seis digitos de uma janela distante pode coincidir com o de uma
+    janela aceita, e "recusa duas janelas de distancia" reprovava. Medido nesta
+    base: 4 colisoes em 200.000 sorteios -- 0,002% das execucoes da suite, o que
+    de fato aconteceu uma vez.
+
+    O que o teste afirma e a largura da tolerancia, nao a aleatoriedade do
+    segredo; essa e conferida em 'o segredo gerado tem 160 bits'. Com segredo
+    fixo a afirmacao continua inteira e o resultado para de depender de sorte.
+  */
+  const segredo = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
   const agora = new Date('2027-06-01T10:00:00.000Z');
   const passo = totpStep(agora);
 
