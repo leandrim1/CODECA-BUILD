@@ -32,6 +32,12 @@ import { issueApiKey, revokeApiKeyById, rotateApiKey } from '../lib/integration/
 import { generateWebhookSecret } from '@codeca/shared/server';
 import { customFieldsOf, loadSiteModules } from '../lib/modules.js';
 import { loadCustomModules, toCustomModuleView } from '../lib/custom-modules.js';
+import {
+  alterarTipoDeConteudo,
+  criarTipoDeConteudo,
+  definirCamposDoModulo,
+  removerTipoDeConteudo,
+} from '../lib/tipos-de-conteudo.js';
 import { loadHosting } from '../lib/hosting.js';
 import { loadEffectivePlan } from '../lib/plan-limits.js';
 import { listDeliveries } from '../lib/integration/outbound.js';
@@ -565,51 +571,22 @@ export function platformSiteRoutes() {
     const site = await loadSite(ctx.db, siteId);
     const input = await parseJsonBody(c, customModuleInputSchema);
 
-    /**
-     * Chave que o registro ja usa e recusada.
-     *
-     * Nao e por causa da rota -- a publica dos personalizados e
-     * `/api/v1/custom/...`, que nunca colide. E por causa do menu do painel:
-     * duas entradas com a mesma chave, uma lendo tabela tipada e a outra
-     * `custom_records`, nao teriam como ser distinguidas pelo cliente.
-     */
-    if (isReservedModuleKey(input.key)) {
-      throw AppError.conflict(
-        `\`${input.key}\` é um módulo da plataforma. Escolha outra chave para o módulo deste site.`,
-      );
-    }
-
-    const existentes = await ctx.db
-      .select({ key: schema.siteCustomModules.key })
-      .from(schema.siteCustomModules)
-      .where(eq(schema.siteCustomModules.siteId, siteId));
-
-    if (existentes.some((linha) => linha.key === input.key)) {
-      throw AppError.conflict(`Este site já tem um módulo \`${input.key}\`.`);
-    }
-    if (existentes.length >= MAX_CUSTOM_MODULES_PER_SITE) {
-      throw AppError.badRequest(
-        `Um site pode ter no maximo ${MAX_CUSTOM_MODULES_PER_SITE} módulos próprios.`,
-      );
-    }
-
-    const [row] = await ctx.db
-      .insert(schema.siteCustomModules)
-      .values({ tenantId: site.tenantId, siteId, ...input })
-      .returning();
-    if (!row) throw AppError.internal('Não foi possível criar o módulo.');
+    // As regras vivem em `lib/tipos-de-conteudo.ts`, porque o cliente tambem
+    // cria os seus: duas copias divergiriam na primeira correcao.
+    const { moduleId, view } = await criarTipoDeConteudo(
+      { db: ctx.db, tenantId: site.tenantId, siteId },
+      input,
+    );
 
     await auditFromContext(c, {
       action: AUDIT_ACTIONS.siteCustomModuleCreated,
       entityType: 'site_custom_module',
-      entityId: row.id,
+      entityId: moduleId,
       tenantId: site.tenantId,
-      metadata: { key: row.key, name: row.name, kind: row.kind },
+      metadata: { key: input.key, name: input.name, kind: input.kind },
     });
 
-    const state = await loadCustomModules(ctx.db, siteId);
-    const modulo = state.modules.find((m) => m.key === row.key)!;
-    return created(c, { module: toCustomModuleView(modulo, state.overrides) });
+    return created(c, { module: view });
   });
 
   /**
@@ -633,58 +610,26 @@ export function platformSiteRoutes() {
       const site = await loadSite(ctx.db, siteId);
       const input = await parseJsonPatch(c, customModuleUpdateSchema);
 
-      const [atual] = await ctx.db
-        .select()
-        .from(schema.siteCustomModules)
-        .where(
-          and(
-            eq(schema.siteCustomModules.siteId, siteId),
-            eq(schema.siteCustomModules.key, moduleKey),
-          ),
-        );
-      if (!atual) throw AppError.notFound('Módulo não encontrado.');
-
-      if (input.kind !== undefined && input.kind !== atual.kind) {
-        throw AppError.badRequest(
-          'O tipo do módulo não pode mudar depois de criado. Crie outro módulo e mova o conteúdo.',
-        );
-      }
-
-      const [row] = await ctx.db
-        .update(schema.siteCustomModules)
-        .set({
-          ...(input.name !== undefined ? { name: input.name } : {}),
-          ...(input.description !== undefined ? { description: input.description } : {}),
-          ...(input.icon !== undefined ? { icon: input.icon } : {}),
-          ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
-          ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
-          updatedAt: ctx.now(),
-        })
-        .where(
-          and(
-            eq(schema.siteCustomModules.siteId, siteId),
-            eq(schema.siteCustomModules.key, moduleKey),
-          ),
-        )
-        .returning();
-      if (!row) throw AppError.notFound('Módulo não encontrado.');
+      const { moduleId, view, antes } = await alterarTipoDeConteudo(
+        { db: ctx.db, tenantId: site.tenantId, siteId },
+        moduleKey,
+        input,
+      );
 
       await auditFromContext(c, {
         action: AUDIT_ACTIONS.siteCustomModuleUpdated,
         entityType: 'site_custom_module',
-        entityId: row.id,
+        entityId: moduleId,
         tenantId: site.tenantId,
         metadata: {
-          key: row.key,
+          key: moduleKey,
           // O que a trilha precisa responder depois: quem tirou do ar.
-          enabled: row.enabled,
-          wasEnabled: atual.enabled,
+          enabled: view.enabled,
+          wasEnabled: antes.enabled,
         },
       });
 
-      const state = await loadCustomModules(ctx.db, siteId);
-      const modulo = state.modules.find((m) => m.key === row.key)!;
-      return ok(c, { module: toCustomModuleView(modulo, state.overrides) });
+      return ok(c, { module: view });
     },
   );
 
@@ -708,80 +653,24 @@ export function platformSiteRoutes() {
       );
       const site = await loadSite(ctx.db, siteId);
 
-      const [atual] = await ctx.db
-        .select()
-        .from(schema.siteCustomModules)
-        .where(
-          and(
-            eq(schema.siteCustomModules.siteId, siteId),
-            eq(schema.siteCustomModules.key, moduleKey),
-          ),
-        );
-      if (!atual) throw AppError.notFound('Módulo não encontrado.');
-
-      const [contagem] = await ctx.db
-        .select({ total: sql<number>`cast(count(*) as int)` })
-        .from(schema.customRecords)
-        .where(
-          and(
-            eq(schema.customRecords.siteId, siteId),
-            eq(schema.customRecords.moduleKey, moduleKey),
-          ),
-        );
-      const total = contagem?.total ?? 0;
-      if (total > 0) {
-        throw AppError.conflict(
-          `O módulo ${atual.name} tem ${total} registro(s) do cliente. `
-            + 'Desabilite o módulo para tira-lo do ar sem apagar conteúdo.',
-        );
-      }
-
-      await ctx.db.transaction(async (tx) => {
-        // As definicoes de campo vao com o modulo: sem o modulo elas nao
-        // pertencem a nada, e um modulo recriado com a mesma chave herdaria
-        // campos que ninguem configurou para ele.
-        await tx
-          .delete(schema.siteCustomFields)
-          .where(
-            and(
-              eq(schema.siteCustomFields.siteId, siteId),
-              eq(schema.siteCustomFields.moduleKey, moduleKey),
-            ),
-          );
-        await tx
-          .delete(schema.siteCustomModules)
-          .where(
-            and(
-              eq(schema.siteCustomModules.siteId, siteId),
-              eq(schema.siteCustomModules.key, moduleKey),
-            ),
-          );
-      });
+      const { moduleId, name } = await removerTipoDeConteudo(
+        { db: ctx.db, tenantId: site.tenantId, siteId },
+        moduleKey,
+      );
 
       await auditFromContext(c, {
         action: AUDIT_ACTIONS.siteCustomModuleDeleted,
         entityType: 'site_custom_module',
-        entityId: atual.id,
+        entityId: moduleId,
         tenantId: site.tenantId,
         // A trilha diz explicitamente que nao havia conteudo a perder.
-        metadata: { key: moduleKey, name: atual.name, recordsDeleted: 0 },
+        metadata: { key: moduleKey, name, recordsDeleted: 0 },
       });
 
       return noContent(c);
     },
   );
 
-  // ------------------------------------------------- credenciais do site
-
-  // ------------------------------------------------- campos personalizados
-
-  /**
-   * Campos que a CODECA IA definiu para este site.
-   *
-   * Substitui o conjunto **de um modulo**, nao de todos: a tela do painel
-   * mestre edita um modulo por vez, e um corpo que trouxesse todos os modulos
-   * faria duas edicoes simultaneas apagarem uma a outra.
-   */
   app.get('/sites/:siteId/custom-fields', requirePlatform('platform:tenants:read'), async (c) => {
     const ctx = c.get('ctx');
     const { siteId } = parseParams(c, siteParamSchema);
@@ -818,44 +707,6 @@ export function platformSiteRoutes() {
         z.object({ siteId: uuidSchema, moduleKey: z.string().trim().min(1) }),
       );
       const site = await loadSite(ctx.db, siteId);
-
-      /**
-       * A chave pode ser de um modulo do registro ou de um deste site.
-       *
-       * Os campos de um modulo personalizado sao os mesmos campos da etapa F:
-       * `site_custom_fields` guarda os dois, com `module_key` apontando para
-       * um ou para o outro. Reaproveitar e o que faz o editor de campos, o
-       * schema montado em tempo de execucao e a politica valerem para os dois
-       * sem uma segunda implementacao.
-       */
-      const doSite = await loadCustomModules(ctx.db, siteId);
-      const personalizado = doSite.modules.find((m) => m.key === moduleKey);
-
-      if (!personalizado && !isModuleKey(moduleKey)) {
-        throw AppError.notFound('Módulo não encontrado.');
-      }
-
-      /**
-       * Modulo do registro que nao aceita campo personalizado e recusado.
-       *
-       * A tela do painel mestre so oferece os que declaram `customFields`, mas
-       * esconder nao e proteger: sem esta conferencia, uma chamada direta
-       * definiria campo em `faq` ou `galerias` -- e o campo ficaria gravado
-       * sem nenhum formulario que o mostrasse, porque esses modulos nao passam
-       * os valores pelo caminho dos personalizados.
-       *
-       * Um modulo personalizado nao passa por aqui: os campos dele sao a
-       * unica coisa que ele tem.
-       */
-      const nomeDoModulo = personalizado?.name ?? MODULE_REGISTRY[moduleKey as ModuleKey].name;
-      const camposDoRegistro = personalizado
-        ? []
-        : MODULE_REGISTRY[moduleKey as ModuleKey].fields;
-
-      if (!personalizado && MODULE_REGISTRY[moduleKey as ModuleKey].customFields !== true) {
-        throw AppError.badRequest(`O módulo ${nomeDoModulo} não aceita campos personalizados.`);
-      }
-
       const input = await parseJsonBody(
         c,
         z.object({
@@ -863,66 +714,11 @@ export function platformSiteRoutes() {
         }),
       );
 
-      /**
-       * Chave que ja existe no registro e recusada.
-       *
-       * Sem isto o formulario mostraria dois campos chamados "Titulo", um
-       * gravando na coluna e outro no JSONB -- e o cliente nao teria como
-       * saber qual dos dois o site le.
-       */
-      const doRegistro = new Set(camposDoRegistro.map((campo) => campo.key));
-      for (const campo of input.fields) {
-        if (doRegistro.has(campo.fieldKey)) {
-          throw AppError.conflict(
-            `O módulo ${nomeDoModulo} já tem um campo \`${campo.fieldKey}\`. `
-              + 'Escolha outra chave para o campo personalizado.',
-          );
-        }
-      }
-
-      const repetidas = input.fields
-        .map((campo) => campo.fieldKey)
-        .filter((chave, indice, lista) => lista.indexOf(chave) !== indice);
-      if (repetidas.length > 0) {
-        throw AppError.badRequest(`Chave repetida: ${[...new Set(repetidas)].join(', ')}.`);
-      }
-
-      await ctx.db.transaction(async (tx) => {
-        /**
-         * Apaga e reinsere as **definicoes**, nunca os valores.
-         *
-         * Um campo removido aqui deixa de aparecer no painel e na API publica,
-         * mas o que o cliente ja escreveu continua no JSONB do registro. Nao e
-         * descuido: nenhum caminho desta plataforma apaga conteudo de cliente,
-         * e redefinir o campo com a mesma chave traz os valores de volta.
-         */
-        await tx
-          .delete(schema.siteCustomFields)
-          .where(
-            and(
-              eq(schema.siteCustomFields.siteId, siteId),
-              eq(schema.siteCustomFields.moduleKey, moduleKey),
-            ),
-          );
-
-        if (input.fields.length > 0) {
-          await tx.insert(schema.siteCustomFields).values(
-            input.fields.map((campo, indice) => ({
-              tenantId: site.tenantId,
-              siteId,
-              moduleKey,
-              fieldKey: campo.fieldKey,
-              label: campo.label,
-              type: campo.type,
-              required: campo.required,
-              help: campo.help,
-              options: campo.options,
-              editable: campo.editable,
-              sortOrder: campo.sortOrder || indice,
-            })),
-          );
-        }
-      });
+      await definirCamposDoModulo(
+        { db: ctx.db, tenantId: site.tenantId, siteId },
+        moduleKey,
+        input.fields,
+      );
 
       await auditFromContext(c, {
         action: AUDIT_ACTIONS.siteCustomFieldsConfigured,

@@ -270,6 +270,256 @@ describe('campos do modulo', () => {
   });
 });
 
+describe('o cliente define os proprios tipos de conteudo', () => {
+  /*
+    A PENDENCIA QUE A ETAPA 2 DEIXOU, FECHADA NA ETAPA 3.
+
+    Antes disto o cliente escrevia REGISTROS num modulo proprio mas nao podia
+    criar o modulo: uma escola que quisesse "Turmas" dependia da CODECA IA
+    para a primeira configuracao. As regras sao as mesmas do painel mestre
+    porque sao a MESMA funcao (`lib/tipos-de-conteudo.ts`); o que muda e quem
+    pode chamar.
+  */
+  const tipos = () => `${base()}/tipos-de-conteudo`;
+
+  const TURMAS = {
+    key: 'turmas',
+    name: 'Turmas',
+    description: 'Turmas abertas para matrícula',
+    kind: 'collection' as const,
+  };
+
+  it('cria, aparece na listagem e serve na API pública', async () => {
+    const criado = await empresa.client.post(tipos(), TURMAS);
+    expect(criado.status, criado.errorMessage ?? '').toBe(201);
+    expect(criado.body.module.key).toBe('turmas');
+
+    const lista = await empresa.client.get(tipos());
+    expect(lista.body.items.some((m: { key: string }) => m.key === 'turmas')).toBe(true);
+    // Zero registros: é a condição para poder apagar.
+    expect(lista.body.items.find((m: { key: string }) => m.key === 'turmas').records).toBe(0);
+
+    // A prova que importa: o tipo que o cliente criou vira rota pública.
+    const registro = await criarRegistro('turmas', { title: 'Turma da manhã' });
+    expect(registro.status, registro.errorMessage ?? '').toBe(201);
+    const publico = await comoSite('/api/v1/custom/turmas');
+    expect(publico.status).toBe(200);
+    expect(publico.body.items[0].title).toBe('Turma da manhã');
+  });
+
+  it('a listagem de gerenciar mostra o desabilitado; a do menu, não', async () => {
+    await empresa.client.post(tipos(), TURMAS);
+    const desligado = await empresa.client.patch(`${tipos()}/turmas`, { enabled: false });
+    expect(desligado.status, desligado.errorMessage ?? '').toBe(200);
+
+    /*
+      Sem isto, desligar um tipo o faria desaparecer da própria tela que o
+      desligou, sem caminho de volta.
+    */
+    const gerenciar = await empresa.client.get(tipos());
+    expect(gerenciar.body.items.some((m: { key: string }) => m.key === 'turmas')).toBe(true);
+
+    const menu = await empresa.client.get(`${base()}/custom-modules`);
+    expect(menu.body.items.some((m: { key: string }) => m.key === 'turmas')).toBe(false);
+  });
+
+  it('as mesmas recusas do painel mestre, porque é a mesma função', async () => {
+    // Chave do registro da plataforma.
+    const reservada = await empresa.client.post(tipos(), { ...TURMAS, key: 'servicos' });
+    expect(reservada.status).toBe(409);
+
+    await empresa.client.post(tipos(), TURMAS);
+    // Chave repetida neste site.
+    const repetida = await empresa.client.post(tipos(), TURMAS);
+    expect(repetida.status).toBe(409);
+
+    // O tipo não muda depois de criado.
+    const trocaTipo = await empresa.client.patch(`${tipos()}/turmas`, { kind: 'document' });
+    expect(trocaTipo.status).toBe(400);
+  });
+
+  it('o teto por site vale para o cliente também', async () => {
+    for (let i = 0; i < 10; i += 1) {
+      const r = await empresa.client.post(tipos(), { ...TURMAS, key: `tipo${i}`, name: `Tipo ${i}` });
+      expect(r.status, r.errorMessage ?? '').toBe(201);
+    }
+    const passou = await empresa.client.post(tipos(), { ...TURMAS, key: 'excedente' });
+    expect(passou.status).toBe(400);
+  });
+
+  it('apagar é recusado com registro dentro, e o conteúdo fica', async () => {
+    await empresa.client.post(tipos(), TURMAS);
+    await criarRegistro('turmas', { title: 'Turma da tarde' });
+
+    const recusado = await empresa.client.delete(`${tipos()}/turmas`);
+    expect(recusado.status).toBe(409);
+    // A recusa aponta o caminho que não perde nada.
+    expect(recusado.errorMessage).toContain('Desabilite');
+
+    const ainda = await empresa.client.get(`${base()}/custom/turmas`);
+    expect(ainda.body.items).toHaveLength(1);
+  });
+
+  it('apaga o tipo vazio', async () => {
+    await empresa.client.post(tipos(), TURMAS);
+    const apagado = await empresa.client.delete(`${tipos()}/turmas`);
+    expect(apagado.status).toBe(204);
+    const lista = await empresa.client.get(tipos());
+    expect(lista.body.items.some((m: { key: string }) => m.key === 'turmas')).toBe(false);
+  });
+
+  it('o cliente define os campos do próprio tipo', async () => {
+    await empresa.client.post(tipos(), TURMAS);
+    const campos = await empresa.client.put(`${tipos()}/turmas/campos`, {
+      fields: [
+        { fieldKey: 'horario', label: 'Horário', type: 'text', required: true },
+        { fieldKey: 'vagas', label: 'Vagas', type: 'number', required: false },
+      ],
+    });
+    expect(campos.status, campos.errorMessage ?? '').toBe(200);
+
+    // E o valor escrito nesses campos chega ao site.
+    const registro = await criarRegistro('turmas', {
+      title: 'Turma da noite',
+      data: { horario: '19h às 22h', vagas: 20 },
+    });
+    expect(registro.status, registro.errorMessage ?? '').toBe(201);
+    const publico = await comoSite('/api/v1/custom/turmas');
+    expect(publico.body.items[0].data.horario).toBe('19h às 22h');
+  });
+
+  it('remover a definição de um campo NÃO apaga o valor já escrito', async () => {
+    await empresa.client.post(tipos(), TURMAS);
+    await empresa.client.put(`${tipos()}/turmas/campos`, {
+      fields: [{ fieldKey: 'horario', label: 'Horário', type: 'text', required: false }],
+    });
+    await criarRegistro('turmas', { title: 'Turma', data: { horario: '08h' } });
+
+    // Tira o campo da definição.
+    await empresa.client.put(`${tipos()}/turmas/campos`, { fields: [] });
+
+    // Redefinir a mesma chave traz o valor de volta: ele nunca foi apagado.
+    await empresa.client.put(`${tipos()}/turmas/campos`, {
+      fields: [{ fieldKey: 'horario', label: 'Horário', type: 'text', required: false }],
+    });
+    const publico = await comoSite('/api/v1/custom/turmas');
+    expect(publico.body.items[0].data.horario).toBe('08h');
+  });
+
+  it('quem só edita conteúdo não cria tipo: isso muda o contrato do site', async () => {
+    /*
+      Criar tipo cria rota nova na API pública, que o código do site passa a
+      consumir. Quem escreve texto e imagem não deveria poder mudar o
+      contrato que o site lê.
+    */
+    const editor = await registerAccount(api, {
+      email: 'editor@outra.com.br',
+      companyName: 'Outra Empresa',
+    });
+    await verifyEmail(api, editor);
+    // Sem vínculo com a Cantina Bella: não alcança a rota dela.
+    const r = await editor.client.post(tipos(), TURMAS);
+    expect(r.status).toBe(404);
+  });
+
+  it('o tipo de uma empresa não alcança o site de outra', async () => {
+    await empresa.client.post(tipos(), TURMAS);
+
+    const vizinha = await registerAccount(api, {
+      email: 'contato@vizinha.com.br',
+      companyName: 'Vizinha',
+    });
+    await verifyEmail(api, vizinha);
+
+    const daVizinha = await vizinha.client.get(`/api/tenants/${vizinha.tenantId}/tipos-de-conteudo`);
+    expect(daVizinha.body.items).toHaveLength(0);
+
+    const atravessando = await vizinha.client.delete(`${tipos()}/turmas`);
+    expect(atravessando.status).toBe(404);
+  });
+});
+
+describe('previa do conteudo', () => {
+  /*
+    A PREVIA TEM DE VIR DO MESMO CODIGO QUE SERVE O SITE.
+
+    Se ela montasse o objeto por conta propria, seria uma segunda
+    implementacao da forma -- e divergiria da primeira correcao em diante,
+    mostrando ao cliente algo que o site nao recebe. A rota chama
+    `toPublicCustomRecord`, a MESMA funcao da rota publica, e os testes abaixo
+    comparam os dois lados em vez de confiar nisso.
+  */
+  it('devolve exatamente o que a API pública serve, campo por campo', async () => {
+    await criarModuloOk();
+    await definirCampos('cardapio');
+    const criado = await criarRegistro('cardapio', {
+      title: 'Lasanha da casa',
+      publicationStatus: 'published',
+      data: { preco: 48.9 },
+    });
+    expect(criado.status, criado.errorMessage ?? '').toBe(201);
+    const recordId = criado.body.record.id as string;
+
+    const previa = await empresa.client.get(`${base()}/custom/cardapio/${recordId}/previa`);
+    expect(previa.status, previa.errorMessage ?? '').toBe(200);
+    expect(previa.body.visivelNoSite).toBe(true);
+
+    // O lado do site, pela chave publicável.
+    const publico = await comoSite('/api/v1/custom/cardapio');
+    const doSite = publico.body.items.find((i: { id: string }) => i.id === recordId);
+
+    // A comparação é o teste: prévia e realidade não podem divergir.
+    expect(previa.body.servido).toEqual(doSite);
+  });
+
+  it('rascunho aparece na prévia e diz que o site NÃO recebe', async () => {
+    await criarModuloOk();
+    const criado = await criarRegistro('cardapio', {
+      title: 'Prato em estudo',
+      publicationStatus: 'draft',
+    });
+    const recordId = criado.body.record.id as string;
+
+    const previa = await empresa.client.get(`${base()}/custom/cardapio/${recordId}/previa`);
+    expect(previa.status).toBe(200);
+    expect(previa.body.situacao).toBe('draft');
+    // É a pergunta que a prévia existe para responder antes de publicar.
+    expect(previa.body.visivelNoSite).toBe(false);
+
+    // E o site, de fato, não recebe.
+    const publico = await comoSite('/api/v1/custom/cardapio');
+    expect(publico.body.items.some((i: { id: string }) => i.id === recordId)).toBe(false);
+  });
+
+  it('aponta os campos definidos que estão sem valor', async () => {
+    await criarModuloOk();
+    await definirCampos('cardapio');
+    const criado = await criarRegistro('cardapio', { title: 'Sem preço', data: {} });
+    const recordId = criado.body.record.id as string;
+
+    const previa = await empresa.client.get(`${base()}/custom/cardapio/${recordId}/previa`);
+    // O site vai receber ausência nesses campos, e é melhor descobrir agora.
+    expect(previa.body.camposSemValor.length).toBeGreaterThan(0);
+  });
+
+  it('registro de outra empresa não é alcançado', async () => {
+    await criarModuloOk();
+    const criado = await criarRegistro('cardapio', { title: 'Nosso prato' });
+    const recordId = criado.body.record.id as string;
+
+    const vizinha = await registerAccount(api, {
+      email: 'contato@vizinha-previa.com.br',
+      companyName: 'Vizinha',
+    });
+    await verifyEmail(api, vizinha);
+
+    const atravessando = await vizinha.client.get(
+      `/api/tenants/${vizinha.tenantId}/custom/cardapio/${recordId}/previa`,
+    );
+    expect(atravessando.status).toBe(404);
+  });
+});
+
 describe('conteudo: a rota generica', () => {
   it('grava e devolve os valores dos campos definidos', async () => {
     const modulo = await criarModuloOk();

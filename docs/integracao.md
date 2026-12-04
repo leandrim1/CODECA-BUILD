@@ -40,6 +40,42 @@ Dois limites impostos pelo servidor, nao pela tela:
 
 A emissao fica no registro de auditoria, sem o token.
 
+### Tipos de conteudo proprios
+
+A empresa cria os seus em **Painel -> Integracao -> Tipos de conteudo**: uma
+lista que so existe neste site (turmas, orcamentos, cardapio, processos). Cada
+tipo criado vira uma rota publica -- `GET /api/v1/custom/<chave>` -- e uma
+entrada no menu do painel.
+
+```
+GET    /api/tenants/:tenantId/tipos-de-conteudo
+POST   /api/tenants/:tenantId/tipos-de-conteudo              { key, name, description, kind }
+PATCH  /api/tenants/:tenantId/tipos-de-conteudo/:moduleKey    { name?, description?, enabled? }
+DELETE /api/tenants/:tenantId/tipos-de-conteudo/:moduleKey
+PUT    /api/tenants/:tenantId/tipos-de-conteudo/:moduleKey/campos  { fields: [...] }
+```
+
+Exige `integration:manage` -- administrador ou proprietario. **Nao** basta
+`content:write`: criar um tipo cria uma rota na API publica que o codigo do
+site passa a consumir, e quem edita texto e imagem nao deveria poder mudar o
+contrato que o site le.
+
+Quatro garantias do servidor, nao da tela:
+
+| Garantia | Por que |
+| --- | --- |
+| A **chave** nao muda depois de criada | O site a usa em codigo; renomear quebraria producao sem aviso |
+| O **tipo** (lista ou documento) nao muda | Trocar deixaria registros que a tela nova nao sabe mostrar |
+| Apagar e recusado com registro dentro | Desabilitar tira do ar sem perder nada, e a recusa diz isso |
+| Remover um campo nao apaga o valor | O valor fica no registro; redefinir a mesma chave o traz de volta |
+
+Tetos: 10 tipos por site, e o maximo de campos por tipo que a resposta de
+`GET` informa em `maxFieldsPerModule`.
+
+As regras sao as mesmas para o painel mestre e para o cliente porque sao a
+mesma funcao (`apps/api/src/lib/tipos-de-conteudo.ts`). Duas copias
+divergiriam na primeira correcao feita so em um dos lados.
+
 ---
 
 ## 1. As duas credenciais
@@ -250,9 +286,10 @@ if (typeof preco === 'number') { /* ... */ }
 
 Quatro coisas que valem saber:
 
-- **`data` e um objeto livre.** Os campos sao definidos no painel mestre, por
-  site, e nenhum tipo estatico os descreve. Confira o tipo do valor antes de
-  usar e trate chave ausente como nao informada.
+- **`data` e um objeto livre.** Os campos sao definidos POR SITE -- pela propria
+  empresa, em **Painel -> Integracao -> Tipos de conteudo**, ou pelo painel
+  mestre -- e nenhum tipo estatico os descreve. Confira o tipo do valor antes
+  de usar e trate chave ausente como nao informada.
 - **Nao e contrato da API.** Um campo pode ser criado, renomeado ou removido, e
   o modulo pode ser desligado, sem versao nova do SDK. Pela mesma razao que um
   segmento novo nao e.

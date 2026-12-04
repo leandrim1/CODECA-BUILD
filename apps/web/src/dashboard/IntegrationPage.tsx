@@ -1,6 +1,18 @@
 import { useState } from 'react';
-import { AlertTriangle, Copy, KeyRound, RefreshCw, ShieldOff } from 'lucide-react';
-import { Alert, Badge, Button, Card, CardBody, CardHeader, PageHeader, Switch, Tabs, useToast } from '@codeca/ui';
+import { AlertTriangle, Copy, KeyRound, Plus, RefreshCw, ShieldOff, Trash2 } from 'lucide-react';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  ConfirmDialog,
+  PageHeader,
+  Switch,
+  Tabs,
+  useToast,
+} from '@codeca/ui';
 import { useAuth, useTenantId } from '../hooks/useAuth.js';
 import { useMutation, useResource } from '../hooks/useResource.js';
 import { selfServiceApi } from '../services/endpoints.js';
@@ -32,12 +44,15 @@ export function IntegrationPage() {
           { id: 'chaves', label: 'Chaves de acesso' },
           { id: 'origens', label: 'Endereços do site' },
           { id: 'modulos', label: 'Módulos' },
+          { id: 'tipos', label: 'Tipos de conteúdo' },
         ]}
       />
       {tab === 'chaves' ? (
         <PainelDeChaves tenantId={tenantId} podeGerenciar={can('integration:manage')} />
       ) : tab === 'origens' ? (
         <PainelDeOrigens tenantId={tenantId} podeGerenciar={can('integration:manage')} />
+      ) : tab === 'tipos' ? (
+        <PainelDeTipos tenantId={tenantId} podeGerenciar={can('integration:manage')} />
       ) : (
         <PainelDeModulos tenantId={tenantId} podeGerenciar={can('integration:manage')} />
       )}
@@ -375,6 +390,338 @@ function PainelDeOrigens({ tenantId, podeGerenciar }: { tenantId: string; podeGe
         </div>
       )}
     </ResourcePanel>
+  );
+}
+
+const TIPOS_DE_CAMPO: Array<{ valor: string; rotulo: string }> = [
+  { valor: 'text', rotulo: 'Texto curto' },
+  { valor: 'longText', rotulo: 'Texto longo' },
+  { valor: 'number', rotulo: 'Número' },
+  { valor: 'boolean', rotulo: 'Sim ou não' },
+  { valor: 'date', rotulo: 'Data' },
+  { valor: 'url', rotulo: 'Endereço na web' },
+  { valor: 'email', rotulo: 'E-mail' },
+  { valor: 'phone', rotulo: 'Telefone' },
+];
+
+/**
+ * Os tipos de conteudo que a propria empresa cria.
+ *
+ * Esta aba existe porque, ate a etapa 3, criar um tipo era so do painel
+ * mestre: o cliente escrevia registros num modulo proprio mas nao podia
+ * criar o modulo. Uma escola que quisesse "Turmas" dependia da CODECA IA.
+ *
+ * A tela diz o que o servidor garante, em vez de prometer o que ele recusa:
+ * a chave nao muda depois de criada, o tipo nao muda depois de criado, e
+ * apagar so vale com o tipo vazio.
+ */
+function PainelDeTipos({ tenantId, podeGerenciar }: { tenantId: string; podeGerenciar: boolean }) {
+  const toast = useToast();
+  const tipos = useResource('selfService.contentTypes', () => selfServiceApi.contentTypes(tenantId), [
+    tenantId,
+  ]);
+  const [novo, setNovo] = useState({ key: '', name: '', description: '', kind: 'collection' as const });
+  const [apagando, setApagando] = useState<string | null>(null);
+  const [editandoCampos, setEditandoCampos] = useState<string | null>(null);
+
+  const criar = useMutation(() => selfServiceApi.createContentType(tenantId, novo), {
+    onSuccess: () => {
+      setNovo({ key: '', name: '', description: '', kind: 'collection' });
+      void tipos.reload();
+      toast.success('Tipo criado', 'Já aparece no menu do painel e na API do seu site.');
+    },
+    onError: (e) => toast.error('Não foi possível criar', e.message),
+  });
+
+  const alternar = useMutation(
+    (arg: { key: string; enabled: boolean }) =>
+      selfServiceApi.updateContentType(tenantId, arg.key, { enabled: arg.enabled }),
+    {
+      onSuccess: () => void tipos.reload(),
+      onError: (e) => toast.error('Não foi possível alterar', e.message),
+    },
+  );
+
+  const apagar = useMutation((key: string) => selfServiceApi.deleteContentType(tenantId, key), {
+    onSuccess: () => {
+      setApagando(null);
+      void tipos.reload();
+      toast.success('Tipo removido');
+    },
+    onError: (e) => {
+      setApagando(null);
+      toast.error('Não foi possível remover', e.message);
+    },
+  });
+
+  return (
+    <ResourcePanel resource={tipos}>
+      {(dados) => (
+        <div className="grid gap-4">
+          <Alert tone="info">
+            Um tipo de conteúdo é uma lista que só existe no seu site — turmas, orçamentos, cardápio,
+            processos. Ele aparece no menu do painel e vira um endereço na API que o seu site lê.
+          </Alert>
+
+          {podeGerenciar && dados.items.length < dados.maxModules ? (
+            <Card>
+              <CardHeader
+                title="Criar um tipo de conteúdo"
+                description={`${dados.items.length} de ${dados.maxModules} neste site.`}
+              />
+              <CardBody className="grid gap-3">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="grid gap-1.5 text-sm">
+                    <span className="font-medium text-slate-700">Nome</span>
+                    <input
+                      value={novo.name}
+                      onChange={(e) => setNovo({ ...novo, name: e.target.value })}
+                      placeholder="Turmas"
+                      maxLength={60}
+                      className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
+                    />
+                  </label>
+                  <label className="grid gap-1.5 text-sm">
+                    <span className="font-medium text-slate-700">Chave</span>
+                    <input
+                      value={novo.key}
+                      onChange={(e) => setNovo({ ...novo, key: e.target.value })}
+                      placeholder="turmas"
+                      maxLength={40}
+                      className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-sm text-slate-900"
+                    />
+                    <span className="text-xs text-slate-500">
+                      É o que o seu site usa em código. Não muda depois de criada.
+                    </span>
+                  </label>
+                </div>
+                <label className="grid gap-1.5 text-sm">
+                  <span className="font-medium text-slate-700">Descrição (opcional)</span>
+                  <input
+                    value={novo.description}
+                    onChange={(e) => setNovo({ ...novo, description: e.target.value })}
+                    maxLength={240}
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
+                  />
+                </label>
+                <p className="text-sm text-slate-600">
+                  Será uma <strong>lista</strong> de registros. O tipo não muda depois de criado — para
+                  trocar, crie outro e mova o conteúdo.
+                </p>
+                <div>
+                  <Button
+                    loading={criar.loading}
+                    disabled={novo.name.trim() === '' || novo.key.trim() === ''}
+                    onClick={() => void criar.run(undefined)}
+                  >
+                    <Plus className="size-4" /> Criar tipo
+                  </Button>
+                </div>
+              </CardBody>
+            </Card>
+          ) : null}
+
+          {dados.items.length === 0 ? (
+            <Card>
+              <CardBody className="py-10 text-center">
+                <p className="text-sm text-slate-600">
+                  {podeGerenciar
+                    ? 'Nenhum tipo próprio ainda. Crie o primeiro acima.'
+                    : 'Nenhum tipo próprio ainda. Peça a quem administra a conta.'}
+                </p>
+              </CardBody>
+            </Card>
+          ) : (
+            dados.items.map((tipo) => (
+              <Card key={tipo.key}>
+                <CardBody className="grid gap-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-semibold text-slate-900">{tipo.name}</h3>
+                        <Badge tone={tipo.enabled ? 'success' : 'neutral'}>
+                          {tipo.enabled ? 'No ar' : 'Desligado'}
+                        </Badge>
+                        <span className="font-mono text-xs text-slate-500">{tipo.key}</span>
+                      </div>
+                      <p className="mt-1 text-sm text-slate-600">
+                        {tipo.records} registro(s) · {tipo.fields.length} campo(s) próprio(s)
+                      </p>
+                    </div>
+                    {podeGerenciar ? (
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            void alternar.run({ key: tipo.key, enabled: !tipo.enabled })
+                          }
+                        >
+                          {tipo.enabled ? 'Desligar' : 'Ligar'}
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setEditandoCampos(editandoCampos === tipo.key ? null : tipo.key)}
+                        >
+                          Campos
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={tipo.records > 0}
+                          onClick={() => setApagando(tipo.key)}
+                        >
+                          <Trash2 className="size-4" />
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {tipo.records > 0 && podeGerenciar ? (
+                    <p className="text-xs text-slate-500">
+                      Com registros dentro, apagar é recusado. Desligar tira do ar sem perder nada.
+                    </p>
+                  ) : null}
+
+                  {editandoCampos === tipo.key ? (
+                    <EditorDeCampos
+                      tenantId={tenantId}
+                      moduleKey={tipo.key}
+                      iniciais={tipo.fields.map((f) => ({
+                        fieldKey: f.fieldKey,
+                        label: f.label,
+                        type: f.type,
+                        required: f.required,
+                      }))}
+                      maximo={dados.maxFieldsPerModule}
+                      onPronto={() => {
+                        setEditandoCampos(null);
+                        void tipos.reload();
+                      }}
+                    />
+                  ) : null}
+                </CardBody>
+              </Card>
+            ))
+          )}
+
+          <ConfirmDialog
+            open={apagando !== null}
+            title="Remover este tipo de conteúdo?"
+            message="A definição e os campos vão embora. Só é permitido quando não há nenhum registro."
+            confirmLabel="Remover"
+            loading={apagar.loading}
+            onCancel={() => setApagando(null)}
+            onConfirm={() => {
+              if (apagando) void apagar.run(apagando);
+            }}
+          />
+        </div>
+      )}
+    </ResourcePanel>
+  );
+}
+
+/**
+ * Os campos de um tipo.
+ *
+ * Substitui o conjunto inteiro, como a rota. A tela avisa o que o servidor
+ * garante: remover a definicao NAO apaga o que ja foi escrito.
+ */
+function EditorDeCampos({
+  tenantId,
+  moduleKey,
+  iniciais,
+  maximo,
+  onPronto,
+}: {
+  tenantId: string;
+  moduleKey: string;
+  iniciais: Array<{ fieldKey: string; label: string; type: string; required: boolean }>;
+  maximo: number;
+  onPronto: () => void;
+}) {
+  const toast = useToast();
+  const [campos, setCampos] = useState(iniciais);
+
+  const salvar = useMutation(
+    () => selfServiceApi.saveContentTypeFields(tenantId, moduleKey, campos),
+    {
+      onSuccess: () => {
+        toast.success('Campos salvos', 'Já valem no painel e na API do seu site.');
+        onPronto();
+      },
+      onError: (e) => toast.error('Não foi possível salvar', e.message),
+    },
+  );
+
+  return (
+    <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+      <p className="text-sm text-slate-600">
+        Todo registro já tem título e situação de publicação. Os campos abaixo são os seus extras.
+      </p>
+
+      {campos.map((campo, i) => (
+        <div key={i} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
+          <input
+            value={campo.label}
+            onChange={(e) =>
+              setCampos(campos.map((c, j) => (i === j ? { ...c, label: e.target.value } : c)))
+            }
+            placeholder="Horário"
+            maxLength={80}
+            className="min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+          />
+          <input
+            value={campo.fieldKey}
+            onChange={(e) =>
+              setCampos(campos.map((c, j) => (i === j ? { ...c, fieldKey: e.target.value } : c)))
+            }
+            placeholder="horario"
+            maxLength={40}
+            className="min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-sm"
+          />
+          <select
+            value={campo.type}
+            onChange={(e) =>
+              setCampos(campos.map((c, j) => (i === j ? { ...c, type: e.target.value } : c)))
+            }
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+          >
+            {TIPOS_DE_CAMPO.map((t) => (
+              <option key={t.valor} value={t.valor}>
+                {t.rotulo}
+              </option>
+            ))}
+          </select>
+          <Button variant="ghost" size="sm" onClick={() => setCampos(campos.filter((_, j) => j !== i))}>
+            <Trash2 className="size-4" />
+          </Button>
+        </div>
+      ))}
+
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={campos.length >= maximo}
+          onClick={() =>
+            setCampos([...campos, { fieldKey: '', label: '', type: 'text', required: false }])
+          }
+        >
+          <Plus className="size-4" /> Acrescentar campo
+        </Button>
+        <Button size="sm" loading={salvar.loading} onClick={() => void salvar.run(undefined)}>
+          Salvar campos
+        </Button>
+      </div>
+
+      <p className="text-xs text-slate-500">
+        Remover um campo daqui o tira do painel e da API, mas <strong>não apaga</strong> o que já foi
+        escrito: redefinir a mesma chave traz os valores de volta.
+      </p>
+    </div>
   );
 }
 

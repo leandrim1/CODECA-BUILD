@@ -85,6 +85,7 @@ export type CustomModuleInput = z.infer<typeof customModuleInputSchema>;
 
 /** Alteracao: a chave nao muda, porque o site do cliente a usa em codigo. */
 export const customModuleUpdateSchema = customModuleInputSchema.omit({ key: true }).partial();
+export type CustomModuleUpdate = z.infer<typeof customModuleUpdateSchema>;
 
 /** Definicao como ela sai do banco, com os campos daquele modulo. */
 export interface CustomModuleDefinition {
