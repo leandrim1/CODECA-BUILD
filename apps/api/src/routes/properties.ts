@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { AUDIT_ACTIONS } from '../lib/audit.js';
 import { comVagaDeConteudo } from '../lib/content-slot.js';
 import { auditFromContext } from '../lib/audit-context.js';
+import { semVersao, versionarDoContexto } from '../lib/versoes-de-conteudo.js';
 import {
   created,
   noContent,
@@ -320,6 +321,17 @@ export function propertyRoutes() {
       });
     }
 
+    /*
+      O historico guarda o estado ANTERIOR, antes de a gravacao acontecer.
+      `current` e a linha inteira, lida acima para a regra de publicacao.
+    */
+    await versionarDoContexto(c, {
+      entityType: 'property',
+      entityId: propertyId,
+      anterior: current,
+      proximo: updates,
+    });
+
     const [row] = await ctx.db
       .update(schema.properties)
       .set(updates)
@@ -361,16 +373,25 @@ export function propertyRoutes() {
     const tenant = c.get('tenant');
     const { propertyId } = parseParams(c, propertyParams);
 
+    /*
+      A LINHA INTEIRA, e nao quatro colunas.
+
+      Este `select` trazia so id, titulo, slug e situacao -- o que a auditoria
+      e o aviso de cache precisavam. Na exclusao, porem, a versao e a UNICA
+      copia que resta do registro: guardar um recorte seria guardar um
+      historico que nao restaura.
+    */
     const [current] = await ctx.db
-      .select({
-        id: schema.properties.id,
-        title: schema.properties.title,
-        slug: schema.properties.slug,
-        publicationStatus: schema.properties.publicationStatus,
-      })
+      .select()
       .from(schema.properties)
       .where(and(eq(schema.properties.id, propertyId), eq(schema.properties.tenantId, tenant.tenantId)));
     if (!current) throw AppError.notFound('Imóvel não encontrado.');
+
+    await versionarDoContexto(c, {
+      entityType: 'property',
+      entityId: propertyId,
+      anterior: current,
+    });
 
     // `property_images` cai em cascata; os arquivos permanecem na biblioteca de
     // midia e podem ser removidos pela tela de biblioteca, que lista os arquivos
@@ -417,6 +438,16 @@ export function propertyRoutes() {
     if (rows.length !== input.ids.length) {
       throw AppError.notFound('Um ou mais imóveis informados não pertencem a esta empresa.');
     }
+
+    /*
+      Reordenar NAO gera versao, e a razao e o proprio historico.
+
+      Arrastar vinte itens criaria vinte versoes de uma vez e expulsaria as
+      edicoes de texto da janela de vinte -- o cliente perderia o que de fato
+      quer desfazer para guardar vinte trocas de ordem. Reordenar tambem se
+      refaz arrastando de volta, o que a edicao de um texto nao faz.
+    */
+    semVersao('reordenacao: N versoes por arrasto expulsariam as edicoes de texto da janela');
 
     await ctx.db.transaction(async (tx) => {
       for (const [index, id] of input.ids.entries()) {

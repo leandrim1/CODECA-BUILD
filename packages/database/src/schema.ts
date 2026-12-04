@@ -3171,3 +3171,54 @@ export const kbTrechos = pgTable(
   },
   (table) => [index('kb_trechos_artigo_idx').on(table.artigoId, table.ordem)],
 );
+
+/**
+ * Historico de conteudo: quem mudou o que, quando, de que valor para qual.
+ *
+ * O `instantaneo` e como o registro ESTAVA antes daquela gravacao -- o estado
+ * atual nao entra aqui, ele esta na propria tabela de conteudo. Assim "ver a
+ * versao de ontem" e ler um instantaneo e "restaurar" e escrever o
+ * instantaneo de volta, sem replay de diferencas.
+ *
+ * Nao e backup do banco e nao substitui `audit_logs`: a trilha responde "quem
+ * fez o que", esta responde "qual era o valor". As duas convivem, e o porque
+ * esta na migracao `0041`.
+ */
+export const contentVersions = pgTable(
+  'content_versions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    siteId: uuid('site_id').notNull(),
+    /** `property`, `service`, `custom_record`... Ver `ENTIDADES_VERSIONADAS`. */
+    entityType: text('entity_type').notNull(),
+    /**
+     * O registro.
+     *
+     * Texto, e nao uuid: a maioria usa uuid, mas um documento de instancia
+     * unica (institucional, contato) e identificado pela chave do modulo.
+     */
+    entityId: text('entity_id').notNull(),
+    actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+    /** Copia do e-mail no momento, para o historico sobreviver a exclusao. */
+    actorEmail: text('actor_email').notNull().default(''),
+    /** De onde veio. Ver `ORIGENS_DE_ALTERACAO`. */
+    origin: text('origin').notNull().default('painel'),
+    /** Os campos que aquela gravacao tocou. Para a tela, nao para restaurar. */
+    camposAlterados: jsonb('campos_alterados').$type<string[]>().notNull().default([]),
+    /** Como o registro ESTAVA antes. E isto que a restauracao escreve. */
+    instantaneo: jsonb('instantaneo').$type<Record<string, unknown>>().notNull(),
+    createdAt,
+  },
+  (table) => [
+    index('content_versions_entidade_idx').on(
+      table.siteId,
+      table.entityType,
+      table.entityId,
+      table.createdAt,
+    ),
+    index('content_versions_tenant_idx').on(table.tenantId, table.createdAt),
+  ],
+);
