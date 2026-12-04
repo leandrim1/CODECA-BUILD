@@ -30,6 +30,7 @@ import {
   parseQuery,
 } from '../lib/http.js';
 import { toPublicCustomRecord } from '../lib/integration/public-view.js';
+import { apagarComVersao, versionarDoContexto } from '../lib/versoes-de-conteudo.js';
 import {
   alterarTipoDeConteudo,
   criarTipoDeConteudo,
@@ -674,6 +675,14 @@ export function customModuleRoutes() {
         }
       }
 
+      // O historico guarda o estado ANTERIOR; `atual` foi lido acima.
+      await versionarDoContexto(c, {
+        entityType: 'custom_record',
+        entityId: recordId,
+        anterior: atual as unknown as Record<string, unknown>,
+        proximo: input as Record<string, unknown>,
+      });
+
       const [row] = await ctx.db
         .update(schema.customRecords)
         .set(updates)
@@ -719,14 +728,21 @@ export function customModuleRoutes() {
 
       const atual = await carregar(c, moduleKey, recordId);
 
-      await ctx.db
-        .delete(schema.customRecords)
-        .where(
-          and(
-            eq(schema.customRecords.id, recordId),
-            eq(schema.customRecords.siteId, tenant.siteId),
-          ),
-        );
+      // `.returning()` inteiro: na exclusao a versao e a unica copia que resta.
+      await apagarComVersao(c, {
+        entityType: 'custom_record',
+        entityId: recordId,
+        apagar: (tx) =>
+          tx
+            .delete(schema.customRecords)
+            .where(
+              and(
+                eq(schema.customRecords.id, recordId),
+                eq(schema.customRecords.siteId, tenant.siteId),
+              ),
+            )
+            .returning(),
+      });
 
       await auditFromContext(c, {
         action: AUDIT_ACTIONS.contentDeleted,

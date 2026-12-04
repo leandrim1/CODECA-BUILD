@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { AUDIT_ACTIONS } from '../lib/audit.js';
 import { comVagaDeConteudo } from '../lib/content-slot.js';
 import { auditFromContext } from '../lib/audit-context.js';
+import { apagarComVersao, semVersao, versionarDoContexto } from '../lib/versoes-de-conteudo.js';
 import {
   created,
   noContent,
@@ -278,6 +279,14 @@ export function projectRoutes() {
       });
     }
 
+    // O historico guarda o estado ANTERIOR; `current` foi lido acima.
+    await versionarDoContexto(c, {
+      entityType: 'project',
+      entityId: projectId,
+      anterior: current,
+      proximo: input as Record<string, unknown>,
+    });
+
     const [row] = await ctx.db
       .update(schema.projects)
       .set(updates)
@@ -318,20 +327,25 @@ export function projectRoutes() {
     const tenant = c.get('tenant');
     const { projectId } = parseParams(c, projectParams);
 
+    /*
+      A linha INTEIRA, e nao quatro colunas: na exclusao a versao e a unica
+      copia que resta, e um recorte seria historico que nao restaura.
+    */
     const [current] = await ctx.db
-      .select({
-        id: schema.projects.id,
-        title: schema.projects.title,
-        slug: schema.projects.slug,
-        publicationStatus: schema.projects.publicationStatus,
-      })
+      .select()
       .from(schema.projects)
       .where(and(eq(schema.projects.id, projectId), eq(schema.projects.tenantId, tenant.tenantId)));
     if (!current) throw AppError.notFound('Obra não encontrada.');
 
-    await ctx.db
-      .delete(schema.projects)
-      .where(and(eq(schema.projects.id, projectId), eq(schema.projects.tenantId, tenant.tenantId)));
+    await apagarComVersao(c, {
+      entityType: 'project',
+      entityId: projectId,
+      apagar: (tx) =>
+        tx
+          .delete(schema.projects)
+          .where(and(eq(schema.projects.id, projectId), eq(schema.projects.tenantId, tenant.tenantId)))
+          .returning(),
+    });
 
     if (visibilityChanged(current.publicationStatus, null)) {
       await queueContentPublished(ctx, {
@@ -362,8 +376,14 @@ export function projectRoutes() {
     const { projectId } = parseParams(c, projectParams);
     const input = await parseJsonBody(c, projectUpdateEntrySchema);
 
+    /*
+      A linha inteira, porque este caminho ALTERA a obra: o registro de
+      progresso mais recente passa a etapa e o percentual para ela (ver
+      abaixo). Sem o estado anterior nao haveria como mostrar de onde a etapa
+      veio, nem voltar.
+    */
     const [project] = await ctx.db
-      .select({ id: schema.projects.id })
+      .select()
       .from(schema.projects)
       .where(and(eq(schema.projects.id, projectId), eq(schema.projects.tenantId, tenant.tenantId)));
     if (!project) throw AppError.notFound('Obra não encontrada.');
@@ -395,6 +415,21 @@ export function projectRoutes() {
     const projectPatch: Record<string, unknown> = { updatedAt: ctx.now() };
     if (input.stage) projectPatch.stage = input.stage;
     if (input.progressPercent !== null) projectPatch.progressPercent = input.progressPercent;
+    /*
+      Versiona SO os campos de conteudo, sem `updatedAt`: a tela mostraria
+      "updatedAt" como campo alterado em todo registro de progresso, o que
+      nao diz nada a quem le.
+    */
+    await versionarDoContexto(c, {
+      entityType: 'project',
+      entityId: projectId,
+      anterior: project,
+      proximo: {
+        ...(input.stage ? { stage: input.stage } : {}),
+        ...(input.progressPercent !== null ? { progressPercent: input.progressPercent } : {}),
+      },
+    });
+
     await ctx.db
       .update(schema.projects)
       .set(projectPatch)
@@ -449,6 +484,13 @@ export function projectRoutes() {
     if (rows.length !== input.ids.length) {
       throw AppError.notFound('Uma ou mais obras informadas não pertencem a esta empresa.');
     }
+
+    /*
+      Reordenar nao gera versao: arrastar N itens criaria N versoes e
+      expulsaria as edicoes de texto da janela de vinte. E reordenar se refaz
+      arrastando de volta, o que a edicao de um texto nao faz.
+    */
+    semVersao('reordenacao: N versoes por arrasto expulsariam as edicoes de texto da janela');
 
     await ctx.db.transaction(async (tx) => {
       for (const [index, id] of input.ids.entries()) {

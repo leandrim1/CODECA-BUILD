@@ -17,6 +17,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { AUDIT_ACTIONS } from '../lib/audit.js';
 import { auditFromContext } from '../lib/audit-context.js';
+import { apagarComVersao, versionarDoContexto } from '../lib/versoes-de-conteudo.js';
 import {
   created,
   noContent,
@@ -202,6 +203,14 @@ export function contentRoutes() {
       });
     }
 
+    // O historico guarda o estado ANTERIOR; `atual` foi lido acima.
+    await versionarDoContexto(c, {
+      entityType: 'service',
+      entityId: serviceId,
+      anterior: atual as unknown as Record<string, unknown>,
+      proximo: input as Record<string, unknown>,
+    });
+
     const [row] = await ctx.db
       .update(schema.services)
       .set(updates)
@@ -235,15 +244,23 @@ export function contentRoutes() {
     const tenant = c.get('tenant');
     const { serviceId } = parseParams(c, z.object({ tenantId: uuidSchema, serviceId: uuidSchema }));
 
-    const removed = await ctx.db
-      .delete(schema.services)
-      .where(and(eq(schema.services.id, serviceId), eq(schema.services.tenantId, tenant.tenantId)))
-      .returning({
-        id: schema.services.id,
-        slug: schema.services.slug,
-        publicationStatus: schema.services.publicationStatus,
-      });
-    const apagado = removed[0];
+    /*
+      `.returning()` INTEIRO, e nao tres colunas.
+
+      Na exclusao a versao e a unica copia que resta: um recorte seria
+      historico que nao restaura. As duas escritas acontecem na mesma
+      transacao -- se a versao falhasse depois de a linha sair, o conteudo se
+      perderia sem registro.
+    */
+    const apagado = await apagarComVersao(c, {
+      entityType: 'service',
+      entityId: serviceId,
+      apagar: (tx) =>
+        tx
+          .delete(schema.services)
+          .where(and(eq(schema.services.id, serviceId), eq(schema.services.tenantId, tenant.tenantId)))
+          .returning(),
+    });
     if (!apagado) throw AppError.notFound('Serviço não encontrado.');
 
     if (visibilityChanged(apagado.publicationStatus, null)) {
@@ -364,6 +381,14 @@ export function contentRoutes() {
     await assertMediaBelongsToTenant(ctx.db, tenant.tenantId, [input.photoId]);
     await assertProjectBelongsToTenant(ctx.db, tenant.tenantId, input.relatedProjectId);
 
+    // O historico guarda o estado ANTERIOR; `atual` foi lido acima.
+    await versionarDoContexto(c, {
+      entityType: 'testimonial',
+      entityId: testimonialId,
+      anterior: atual as unknown as Record<string, unknown>,
+      proximo: input as Record<string, unknown>,
+    });
+
     const [row] = await ctx.db
       .update(schema.testimonials)
       .set({
@@ -394,13 +419,21 @@ export function contentRoutes() {
     const tenant = c.get('tenant');
     const { testimonialId } = parseParams(c, z.object({ tenantId: uuidSchema, testimonialId: uuidSchema }));
 
-    const removed = await ctx.db
-      .delete(schema.testimonials)
-      .where(
-        and(eq(schema.testimonials.id, testimonialId), eq(schema.testimonials.tenantId, tenant.tenantId)),
-      )
-      .returning({ id: schema.testimonials.id });
-    if (removed.length === 0) throw AppError.notFound('Depoimento não encontrado.');
+    const apagado = await apagarComVersao(c, {
+      entityType: 'testimonial',
+      entityId: testimonialId,
+      apagar: (tx) =>
+        tx
+          .delete(schema.testimonials)
+          .where(
+            and(
+              eq(schema.testimonials.id, testimonialId),
+              eq(schema.testimonials.tenantId, tenant.tenantId),
+            ),
+          )
+          .returning(),
+    });
+    if (!apagado) throw AppError.notFound('Depoimento não encontrado.');
 
     return noContent(c);
   });
@@ -471,6 +504,14 @@ export function contentRoutes() {
 
     await assertMediaBelongsToTenant(ctx.db, tenant.tenantId, [input.photoId]);
 
+    // O historico guarda o estado ANTERIOR; `atual` foi lido acima.
+    await versionarDoContexto(c, {
+      entityType: 'team_member',
+      entityId: memberId,
+      anterior: atual as unknown as Record<string, unknown>,
+      proximo: input as Record<string, unknown>,
+    });
+
     const [row] = await ctx.db
       .update(schema.teamMembers)
       .set({
@@ -492,11 +533,18 @@ export function contentRoutes() {
     const tenant = c.get('tenant');
     const { memberId } = parseParams(c, z.object({ tenantId: uuidSchema, memberId: uuidSchema }));
 
-    const removed = await ctx.db
-      .delete(schema.teamMembers)
-      .where(and(eq(schema.teamMembers.id, memberId), eq(schema.teamMembers.tenantId, tenant.tenantId)))
-      .returning({ id: schema.teamMembers.id });
-    if (removed.length === 0) throw AppError.notFound('Integrante não encontrado.');
+    const apagado = await apagarComVersao(c, {
+      entityType: 'team_member',
+      entityId: memberId,
+      apagar: (tx) =>
+        tx
+          .delete(schema.teamMembers)
+          .where(
+            and(eq(schema.teamMembers.id, memberId), eq(schema.teamMembers.tenantId, tenant.tenantId)),
+          )
+          .returning(),
+    });
+    if (!apagado) throw AppError.notFound('Integrante não encontrado.');
 
     return noContent(c);
   });
@@ -557,6 +605,14 @@ export function contentRoutes() {
       overrides,
     );
 
+    // O historico guarda o estado ANTERIOR; `atual` foi lido acima.
+    await versionarDoContexto(c, {
+      entityType: 'faq',
+      entityId: faqId,
+      anterior: atual as unknown as Record<string, unknown>,
+      proximo: input as Record<string, unknown>,
+    });
+
     const [row] = await ctx.db
       .update(schema.faqs)
       .set({ ...input, updatedAt: ctx.now() })
@@ -572,11 +628,16 @@ export function contentRoutes() {
     const tenant = c.get('tenant');
     const { faqId } = parseParams(c, z.object({ tenantId: uuidSchema, faqId: uuidSchema }));
 
-    const removed = await ctx.db
-      .delete(schema.faqs)
-      .where(and(eq(schema.faqs.id, faqId), eq(schema.faqs.tenantId, tenant.tenantId)))
-      .returning({ id: schema.faqs.id });
-    if (removed.length === 0) throw AppError.notFound('Pergunta não encontrada.');
+    const apagado = await apagarComVersao(c, {
+      entityType: 'faq',
+      entityId: faqId,
+      apagar: (tx) =>
+        tx
+          .delete(schema.faqs)
+          .where(and(eq(schema.faqs.id, faqId), eq(schema.faqs.tenantId, tenant.tenantId)))
+          .returning(),
+    });
+    if (!apagado) throw AppError.notFound('Pergunta não encontrada.');
 
     return noContent(c);
   });

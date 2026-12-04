@@ -329,7 +329,13 @@ export function propertyRoutes() {
       entityType: 'property',
       entityId: propertyId,
       anterior: current,
-      proximo: updates,
+      /*
+        `input`, e nao `updates`: o que interessa na tela e o que o CLIENTE
+        mudou. `updates` carrega derivados -- `updatedAt`, slug recalculado --
+        e listaria "updatedAt" como campo alterado em toda edicao.
+        `parseJsonPatch` ja deixa em `input` somente as chaves enviadas.
+      */
+      proximo: input as Record<string, unknown>,
     });
 
     const [row] = await ctx.db

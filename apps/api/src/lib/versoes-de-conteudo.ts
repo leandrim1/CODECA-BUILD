@@ -315,3 +315,56 @@ interface ContextoDaRequisicao {
 export function semVersao(motivo: string): void {
   void motivo;
 }
+
+/**
+ * Apaga um registro e guarda a versao na MESMA transacao.
+ *
+ * ## Por que a exclusao precisa de transacao e a atualizacao nao
+ *
+ * Os dois modos de falhar sao diferentes em gravidade, e o remedio segue a
+ * gravidade:
+ *
+ * - **Exclusao sem versao**: a linha ja nao existe e a versao era a unica
+ *   copia. O conteudo do cliente se perde, e nada o traz de volta. Entao as
+ *   duas escritas acontecem juntas ou nenhuma acontece.
+ * - **Versao sem atualizacao**: o historico ganha uma entrada cujo
+ *   instantaneo e igual ao estado atual -- uma linha a mais na tela, sem
+ *   perda de nada. Envolver cada atualizacao numa transacao para evitar isso
+ *   prenderia a conexao durante as chamadas externas que algumas rotas fazem,
+ *   trocando um incomodo por um risco de disponibilidade.
+ *
+ * `apagar` recebe a transacao e deve devolver a linha INTEIRA
+ * (`.returning()` sem recorte): e dela que sai o instantaneo, e um recorte
+ * seria historico que nao restaura.
+ */
+export async function apagarComVersao<T extends Record<string, unknown>>(
+  c: ContextoDaRequisicao,
+  input: {
+    entityType: EntidadeVersionada;
+    entityId: string;
+    apagar: (tx: Database) => Promise<T[]>;
+    origem?: OrigemDaAlteracao;
+  },
+): Promise<T | undefined> {
+  const ctx = c.get('ctx');
+  const tenant = c.get('tenant');
+  const session = c.get('session');
+
+  return ctx.db.transaction(async (tx) => {
+    const [linha] = await input.apagar(tx);
+    if (!linha) return undefined;
+
+    await registrarVersao({
+      db: tx,
+      tenantId: tenant.tenantId,
+      siteId: tenant.siteId,
+      entityType: input.entityType,
+      entityId: input.entityId,
+      anterior: linha,
+      ator: { userId: session?.user.id ?? null, email: session?.user.email ?? '' },
+      origem: input.origem ?? 'painel',
+    });
+
+    return linha;
+  });
+}

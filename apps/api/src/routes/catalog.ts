@@ -19,6 +19,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { AUDIT_ACTIONS } from '../lib/audit.js';
 import { auditFromContext } from '../lib/audit-context.js';
+import { apagarComVersao, versionarDoContexto } from '../lib/versoes-de-conteudo.js';
 import {
   created,
   noContent,
@@ -288,6 +289,14 @@ export function catalogRoutes() {
       });
     }
 
+    // O historico guarda o estado ANTERIOR; `atual` foi lido acima.
+    await versionarDoContexto(c, {
+      entityType: 'product',
+      entityId: productId,
+      anterior: atual as unknown as Record<string, unknown>,
+      proximo: input as Record<string, unknown>,
+    });
+
     const [row] = await ctx.db
       .update(schema.products)
       .set(updates)
@@ -329,14 +338,16 @@ export function catalogRoutes() {
     const tenant = c.get('tenant');
     const { productId } = parseParams(c, produtoParams);
 
-    const [apagado] = await ctx.db
-      .delete(schema.products)
-      .where(and(eq(schema.products.id, productId), eq(schema.products.siteId, tenant.siteId)))
-      .returning({
-        id: schema.products.id,
-        slug: schema.products.slug,
-        publicationStatus: schema.products.publicationStatus,
-      });
+    // `.returning()` inteiro: na exclusao a versao e a unica copia que resta.
+    const apagado = await apagarComVersao(c, {
+      entityType: 'product',
+      entityId: productId,
+      apagar: (tx) =>
+        tx
+          .delete(schema.products)
+          .where(and(eq(schema.products.id, productId), eq(schema.products.siteId, tenant.siteId)))
+          .returning(),
+    });
     if (!apagado) throw AppError.notFound('Produto não encontrado.');
 
     if (visibilityChanged(apagado.publicationStatus, null)) {
@@ -472,6 +483,14 @@ export function catalogRoutes() {
       });
     }
 
+    // O historico guarda o estado ANTERIOR; `atual` foi lido acima.
+    await versionarDoContexto(c, {
+      entityType: 'category',
+      entityId: categoryId,
+      anterior: atual as unknown as Record<string, unknown>,
+      proximo: input as Record<string, unknown>,
+    });
+
     const [row] = await ctx.db
       .update(schema.categories)
       .set(updates)
@@ -496,10 +515,15 @@ export function catalogRoutes() {
 
     // Nenhum produto e apagado: a chave estrangeira e `set null`, e o produto
     // fica sem agrupamento. A tela avisa quantos antes de confirmar.
-    const [apagado] = await ctx.db
-      .delete(schema.categories)
-      .where(and(eq(schema.categories.id, categoryId), eq(schema.categories.siteId, tenant.siteId)))
-      .returning({ id: schema.categories.id, name: schema.categories.name });
+    const apagado = await apagarComVersao(c, {
+      entityType: 'category',
+      entityId: categoryId,
+      apagar: (tx) =>
+        tx
+          .delete(schema.categories)
+          .where(and(eq(schema.categories.id, categoryId), eq(schema.categories.siteId, tenant.siteId)))
+          .returning(),
+    });
     if (!apagado) throw AppError.notFound('Categoria não encontrada.');
 
     await auditFromContext(c, {
@@ -617,6 +641,14 @@ export function catalogRoutes() {
       });
     }
 
+    // O historico guarda o estado ANTERIOR; `atual` foi lido acima.
+    await versionarDoContexto(c, {
+      entityType: 'gallery',
+      entityId: galleryId,
+      anterior: atual as unknown as Record<string, unknown>,
+      proximo: input as Record<string, unknown>,
+    });
+
     const [row] = await ctx.db
       .update(schema.galleries)
       .set(updates)
@@ -660,14 +692,15 @@ export function catalogRoutes() {
 
     // As imagens continuam na biblioteca: apagar a galeria desfaz o conjunto,
     // nao o arquivo. `gallery_images` cai em cascata.
-    const [apagada] = await ctx.db
-      .delete(schema.galleries)
-      .where(and(eq(schema.galleries.id, galleryId), eq(schema.galleries.siteId, tenant.siteId)))
-      .returning({
-        id: schema.galleries.id,
-        slug: schema.galleries.slug,
-        publicationStatus: schema.galleries.publicationStatus,
-      });
+    const apagada = await apagarComVersao(c, {
+      entityType: 'gallery',
+      entityId: galleryId,
+      apagar: (tx) =>
+        tx
+          .delete(schema.galleries)
+          .where(and(eq(schema.galleries.id, galleryId), eq(schema.galleries.siteId, tenant.siteId)))
+          .returning(),
+    });
     if (!apagada) throw AppError.notFound('Galeria não encontrada.');
 
     if (visibilityChanged(apagada.publicationStatus, null)) {

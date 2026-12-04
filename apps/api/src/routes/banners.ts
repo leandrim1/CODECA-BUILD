@@ -5,6 +5,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { AUDIT_ACTIONS } from '../lib/audit.js';
 import { auditFromContext } from '../lib/audit-context.js';
+import { apagarComVersao, versionarDoContexto } from '../lib/versoes-de-conteudo.js';
 import {
   created,
   noContent,
@@ -146,6 +147,14 @@ export function bannerRoutes() {
       overrides,
     );
 
+    // O historico guarda o estado ANTERIOR; `atual` foi lido acima.
+    await versionarDoContexto(c, {
+      entityType: 'banner',
+      entityId: bannerId,
+      anterior: atual as unknown as Record<string, unknown>,
+      proximo: input as Record<string, unknown>,
+    });
+
     const [row] = await ctx.db
       .update(schema.banners)
       .set({ ...input, updatedAt: ctx.now() })
@@ -176,10 +185,16 @@ export function bannerRoutes() {
     const { bannerId } = parseParams(c, bannerParamSchema);
     await assertModuleEnabled(ctx.db, tenant.siteId, 'banners');
 
-    const [removido] = await ctx.db
-      .delete(schema.banners)
-      .where(and(eq(schema.banners.id, bannerId), eq(schema.banners.siteId, tenant.siteId)))
-      .returning({ id: schema.banners.id });
+    // `.returning()` inteiro: na exclusao a versao e a unica copia que resta.
+    const removido = await apagarComVersao(c, {
+      entityType: 'banner',
+      entityId: bannerId,
+      apagar: (tx) =>
+        tx
+          .delete(schema.banners)
+          .where(and(eq(schema.banners.id, bannerId), eq(schema.banners.siteId, tenant.siteId)))
+          .returning(),
+    });
     if (!removido) throw AppError.notFound('Banner não encontrado.');
 
     await queueContentPublished(ctx, {

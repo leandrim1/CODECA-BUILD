@@ -103,6 +103,8 @@ export function escritasSemVersao(src: string, arquivo: string): Achado[] {
     const registra =
       bloco.includes('registrarVersao')
       || bloco.includes('versionarDoContexto')
+      /* A exclusao atomica: apaga e versiona na mesma transacao. */
+      || bloco.includes('apagarComVersao')
       /*
         `semVersao('motivo')` declara uma excecao DELIBERADA, com a razao
         escrita no proprio lugar. A alternativa -- uma lista de linhas isentas
@@ -153,11 +155,6 @@ function arquivosSobVarredura(): string[] {
  * historico ali acrescenta leitura, nao capacidade.
  */
 const PENDENTES = [
-  'apps/api/src/routes/projects.ts',
-  'apps/api/src/routes/content.ts',
-  'apps/api/src/routes/catalog.ts',
-  'apps/api/src/routes/banners.ts',
-  'apps/api/src/routes/custom-modules.ts',
   'apps/api/src/lib/sync/applier.ts',
   'apps/api/src/lib/import/apply.ts',
 ];
