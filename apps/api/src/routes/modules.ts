@@ -14,6 +14,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { AUDIT_ACTIONS } from '../lib/audit.js';
 import { auditFromContext } from '../lib/audit-context.js';
+import { versionarDoContexto } from '../lib/versoes-de-conteudo.js';
 import { ok, parseJsonBody, parseJsonBodyWithRaw, parseParams } from '../lib/http.js';
 import {
   assertEditableChanges,
@@ -166,6 +167,14 @@ export function moduleRoutes() {
 
     return ok(c, {
       moduleKey: key,
+      /**
+       * O identificador da linha, para a tela poder pedir o historico.
+       *
+       * `null` enquanto o documento nunca foi salvo: nao ha linha, e portanto
+       * nao ha historico nenhum para pedir. A tela esconde o botao nesse caso,
+       * em vez de pedir o historico de um registro inexistente.
+       */
+      id: row?.id ?? null,
       images: Object.fromEntries(imagens),
       // Documento ausente nao e erro: o modulo pode ter sido habilitado depois
       // do site. O schema devolve a forma vazia valida.
@@ -250,6 +259,32 @@ export function moduleRoutes() {
       // mostra todos os campos. Vale a validacao completa.
       partial: false,
     });
+
+    /*
+      VERSAO ANTES DA GRAVACAO, E SO QUANDO JA HAVIA DOCUMENTO.
+
+      Mesma razao do documento de modulo proprio: gravacao por `upsert`, sem
+      estado anterior na primeira vez. E a mesma lacuna -- a varredura de
+      cobertura olhava `.update()` e `.delete()`, e este caminho escapava.
+
+      O que escapava aqui e justamente o conteudo mais sensivel do painel:
+      `/painel/institucional` e `/painel/contato` guardam endereco, telefone e
+      os textos da empresa. Trocar o telefone por engano e sem historico era
+      possivel ate agora.
+    */
+    if (atual) {
+      await versionarDoContexto(c, {
+        entityType: 'content_document',
+        entityId: atual.id,
+        anterior: atual as unknown as Record<string, unknown>,
+        /*
+          `alterados` ja e a lista dos campos que mudaram de verdade, calculada
+          por `assertEditableChanges` -- e melhor que o corpo enviado, que
+          contem todos os campos do formulario a cada gravacao.
+        */
+        proximo: Object.fromEntries(alterados.map((campo) => [campo, enviado[campo]])),
+      });
+    }
 
     const [row] = await ctx.db
       .insert(schema.contentDocuments)

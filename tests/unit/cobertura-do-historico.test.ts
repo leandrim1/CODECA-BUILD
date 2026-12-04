@@ -83,7 +83,25 @@ export function escritasSemVersao(src: string, arquivo: string): Achado[] {
     .map((m) => m.index!)
     .sort((a, b) => a - b);
 
-  for (const m of src.matchAll(/\.(update|delete)\(\s*schema\.(\w+)\s*\)/g)) {
+  /*
+    `insert` ENTRA NA VARREDURA, E NAO E DETALHE.
+
+    A primeira versao olhava so `.update()` e `.delete()`. Duas gravacoes
+    passaram por ela sem registrar versao -- as dos documentos, em
+    `routes/modules.ts` e `routes/custom-modules.ts` --, porque sobrescrevem por
+    `insert ... onConflictDoUpdate`. Em SQL e um `insert`; para o cliente e
+    "editei o telefone da empresa".
+
+    Entao a varredura aceita o insert puro (criar nao gera versao, nao havia
+    estado anterior) e exige registro quando ha `onConflictDoUpdate` -- que e o
+    que torna a gravacao uma sobrescrita.
+  */
+  const encontradas = [
+    ...src.matchAll(/\.(update|delete)\(\s*schema\.(\w+)\s*\)/g),
+    ...src.matchAll(/\.(insert)\(\s*schema\.(\w+)\s*\)/g),
+  ].sort((a, b) => a.index! - b.index!);
+
+  for (const m of encontradas) {
     const operacao = m[1]!;
     const tabela = m[2]!;
     if (!TABELAS_DE_CONTEUDO.includes(tabela as (typeof TABELAS_DE_CONTEUDO)[number])) continue;
@@ -92,6 +110,22 @@ export function escritasSemVersao(src: string, arquivo: string): Achado[] {
     const inicio = anteriores.length > 0 ? anteriores[anteriores.length - 1]! : 0;
     const seguinte = inicios.find((i) => i > m.index!) ?? src.length;
     const bloco = src.slice(inicio, seguinte);
+
+    /*
+      Insert que nao sobrescreve nada e criacao: nao ha estado anterior para
+      guardar, e exigir versao dele encheria o historico de linhas vazias.
+
+      O limite e o `;` que fecha a instrucao, e nao um numero de caracteres. A
+      primeira versao olhava 400 caracteres a frente -- e o `upsert` de
+      `custom-modules.ts` tem o `onConflictDoUpdate` a 399. Um campo a mais no
+      `.values({...})` desligaria a verificacao em silencio, que e o pior modo
+      de uma guarda falhar.
+    */
+    if (operacao === 'insert') {
+      const fim = src.indexOf(';', m.index!);
+      const instrucao = src.slice(m.index!, fim === -1 ? src.length : fim);
+      if (!instrucao.includes('onConflictDoUpdate')) continue;
+    }
 
     /*
       Passa quando o bloco registra versao, OU quando ele recebe de quem o
@@ -210,6 +244,34 @@ describe('cobertura do historico de conteudo', () => {
       });
     `;
     expect(escritasSemVersao(defeito, 'falso.ts')).toHaveLength(1);
+  });
+
+  /*
+    O CASO QUE A VARREDURA DEIXOU PASSAR UMA VEZ.
+
+    Estes dois existem porque a lacuna foi real: dois documentos sobrescreviam
+    conteudo do cliente por `upsert` e a varredura nao reclamava. Um teste que
+    so cobre o que ja se sabia errar nao impede a repeticao.
+  */
+  it('acusa um upsert que sobrescreve sem versao', () => {
+    const defeito = `
+      app.put('/x', async (c) => {
+        await ctx.db.insert(schema.contentDocuments).values({ a: 1 }).onConflictDoUpdate({
+          target: [schema.contentDocuments.siteId],
+          set: { a: 1 },
+        });
+      });
+    `;
+    expect(escritasSemVersao(defeito, 'falso.ts')).toHaveLength(1);
+  });
+
+  it('nao acusa um insert que so cria', () => {
+    const criacao = `
+      app.post('/x', async (c) => {
+        await ctx.db.insert(schema.properties).values({ title: 'x' }).returning();
+      });
+    `;
+    expect(escritasSemVersao(criacao, 'falso.ts')).toHaveLength(0);
   });
 
   it('aceita uma escrita que registra versao', () => {

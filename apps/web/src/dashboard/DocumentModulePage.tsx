@@ -44,6 +44,7 @@ import { useTenantId } from '../hooks/useAuth.js';
 import { useMutation, useResource } from '../hooks/useResource.js';
 import { useSiteModules } from '../hooks/useSiteModules.js';
 import { moduleApi } from '../services/endpoints.js';
+import { BotaoDeHistorico } from '../components/HistoricoDoConteudo.js';
 import { ResourcePanel } from '../components/ResourcePanel.js';
 import { ImageField } from '../components/MediaPicker.js';
 import { formatList, numberOrNull, parseList } from '../utils/forms.js';
@@ -81,9 +82,28 @@ export function DocumentModulePage({ moduleKey }: { moduleKey: 'institucional' |
 
   return (
     <div className="panel-shell grid gap-6">
+      {/*
+        Aqui o historico fica no cabecalho, e nao numa linha de tabela: o modulo
+        de documento tem UM registro, e a pagina inteira e ele. O botao so
+        aparece com `id` -- sem documento salvo nao existe linha, e pedir o
+        historico de um registro inexistente seria pedir 404.
+      */}
       <PageHeader
         title={definicao?.name ?? 'Conteúdo do site'}
         description={definicao?.description ?? 'Conteúdo que o seu site exibe.'}
+        actions={
+          documento.data?.id ? (
+            <BotaoDeHistorico
+              entityType="content_document"
+              entityId={documento.data.id}
+              rotulo={definicao?.name ?? 'conteúdo do site'}
+              onRestaurado={() => {
+                documento.reload();
+                reloadModules();
+              }}
+            />
+          ) : undefined
+        }
       />
 
       <ResourcePanel resource={documento}>

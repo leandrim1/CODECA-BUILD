@@ -31,6 +31,7 @@ import {
   CamposPersonalizados,
   useCamposPersonalizados,
 } from '../components/CustomFields.js';
+import { BotaoDeHistorico } from '../components/HistoricoDoConteudo.js';
 import { ResourcePanel } from '../components/ResourcePanel.js';
 import { ImageField } from '../components/MediaPicker.js';
 import { labels, publicationTone, toOptions } from '../utils/labels.js';
@@ -162,23 +163,35 @@ function TestimonialsSection() {
                         </div>
                       </div>
                       <p className="mt-2 text-sm text-slate-600">{testimonial.content}</p>
-                      {can('content:write') ? (
-                        <div className="mt-3 flex gap-1.5">
+                      {/*
+                        O historico fica FORA do `can('content:write')`: ver
+                        como o registro estava e leitura, e quem so le o
+                        conteudo tem direito a ela. A restauracao, dentro do
+                        historico, e que pede escrita.
+                      */}
+                      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                        <BotaoDeHistorico
+                          entityType="testimonial"
+                          entityId={testimonial.id}
+                          rotulo={`depoimento de ${testimonial.authorName}`}
+                          onRestaurado={() => list.reload()}
+                        />
+                        {can('content:write') ? (
                           <Button variant="outline" size="sm" onClick={() => setEditing(testimonial)}>
                             Editar
                           </Button>
-                          {can('content:delete') ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              aria-label={`Remover depoimento de ${testimonial.authorName}`}
-                              onClick={() => setRemoving(testimonial)}
-                            >
-                              <Trash2 aria-hidden="true" className="size-3.5 text-rose-600" />
-                            </Button>
-                          ) : null}
-                        </div>
-                      ) : null}
+                        ) : null}
+                        {can('content:write') && can('content:delete') ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Remover depoimento de ${testimonial.authorName}`}
+                            onClick={() => setRemoving(testimonial)}
+                          >
+                            <Trash2 aria-hidden="true" className="size-3.5 text-rose-600" />
+                          </Button>
+                        ) : null}
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -431,23 +444,35 @@ function TeamSection() {
                           </Badge>
                         </div>
                       </div>
-                      {can('content:write') ? (
-                        <div className="flex gap-1.5">
+                      {/*
+                        O historico fica FORA do `can('content:write')`: ver
+                        como o registro estava e leitura, e quem so le o
+                        conteudo tem direito a ela. A restauracao, dentro do
+                        historico, e que pede escrita.
+                      */}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <BotaoDeHistorico
+                          entityType="team_member"
+                          entityId={member.id}
+                          rotulo={member.name}
+                          onRestaurado={() => list.reload()}
+                        />
+                        {can('content:write') ? (
                           <Button variant="outline" size="sm" onClick={() => setEditing(member)}>
                             Editar
                           </Button>
-                          {can('content:delete') ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              aria-label={`Remover ${member.name}`}
-                              onClick={() => setRemoving(member)}
-                            >
-                              <Trash2 aria-hidden="true" className="size-3.5 text-rose-600" />
-                            </Button>
-                          ) : null}
-                        </div>
-                      ) : null}
+                        ) : null}
+                        {can('content:write') && can('content:delete') ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Remover ${member.name}`}
+                            onClick={() => setRemoving(member)}
+                          >
+                            <Trash2 aria-hidden="true" className="size-3.5 text-rose-600" />
+                          </Button>
+                        ) : null}
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -675,8 +700,20 @@ function FaqSection() {
                         </Badge>
                       </div>
                       <p className="mt-1 text-sm text-slate-600">{faq.answer}</p>
-                      {can('content:write') ? (
-                        <div className="mt-2 flex gap-1.5">
+                      {/*
+                        O historico fica FORA do `can('content:write')`: ver
+                        como o registro estava e leitura, e quem so le o
+                        conteudo tem direito a ela. A restauracao, dentro do
+                        historico, e que pede escrita.
+                      */}
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        <BotaoDeHistorico
+                          entityType="faq"
+                          entityId={faq.id}
+                          rotulo={faq.question}
+                          onRestaurado={() => list.reload()}
+                        />
+                        {can('content:write') ? (
                           <Button
                             variant="outline"
                             size="sm"
@@ -685,18 +722,18 @@ function FaqSection() {
                           >
                             Editar
                           </Button>
-                          {can('content:delete') ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              aria-label="Remover pergunta"
-                              onClick={() => setRemoving(faq)}
-                            >
-                              <Trash2 aria-hidden="true" className="size-3.5 text-rose-600" />
-                            </Button>
-                          ) : null}
-                        </div>
-                      ) : null}
+                        ) : null}
+                        {can('content:write') && can('content:delete') ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label="Remover pergunta"
+                            onClick={() => setRemoving(faq)}
+                          >
+                            <Trash2 aria-hidden="true" className="size-3.5 text-rose-600" />
+                          </Button>
+                        ) : null}
+                      </div>
                     </li>
                   ))}
                 </ul>

@@ -25,6 +25,7 @@ import {
   CamposPersonalizados,
   useCamposPersonalizados,
 } from '../components/CustomFields.js';
+import { BotaoDeHistorico } from '../components/HistoricoDoConteudo.js';
 import { ResourcePanel } from '../components/ResourcePanel.js';
 import { GalleryField, ImageField } from '../components/MediaPicker.js';
 import { Can } from '../components/Guards.js';
@@ -157,8 +158,19 @@ export function ProductsPage() {
                       ) : null}
                     </div>
 
-                    <Can capability="content:write">
-                      <div className="flex gap-1">
+                    {/*
+                      O historico fica FORA do `Can`: ver como o registro estava
+                      e leitura, e quem so le o conteudo tem direito a ela. A
+                      restauracao, dentro do historico, e que pede escrita.
+                    */}
+                    <div className="flex gap-1">
+                      <BotaoDeHistorico
+                        entityType="product"
+                        entityId={produto.id}
+                        rotulo={produto.title}
+                        onRestaurado={() => produtos.reload()}
+                      />
+                      <Can capability="content:write">
                         <Button variant="ghost" size="sm" onClick={() => setEditando(produto)}>
                           <Pencil aria-hidden="true" className="size-4" />
                           <span className="sr-only">Editar</span>
@@ -167,8 +179,8 @@ export function ProductsPage() {
                           <Trash2 aria-hidden="true" className="size-4" />
                           <span className="sr-only">Remover</span>
                         </Button>
-                      </div>
-                    </Can>
+                      </Can>
+                    </div>
                   </CardBody>
                 </Card>
               ))}

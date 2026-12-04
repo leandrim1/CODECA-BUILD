@@ -284,3 +284,99 @@ describe('retencao e ruido', () => {
     expect(historico.body.items[0].camposAlterados).toEqual(['title']);
   });
 });
+
+/**
+ * Os documentos: a lacuna que a varredura nao via.
+ *
+ * `/painel/institucional` e `/painel/contato` gravam por `upsert`
+ * (`insert ... onConflictDoUpdate`), e a varredura de cobertura so olhava
+ * `.update()` e `.delete()`. Resultado: o conteudo mais sensivel do painel --
+ * endereco, telefone, textos da empresa -- podia ser sobrescrito sem historico.
+ *
+ * Foi encontrado ao fiar a tela, e nao por revisao. Estes testes existem para a
+ * lacuna nao voltar pelo mesmo caminho: a varredura agora acusa `upsert`, e
+ * aqui se confere que a versao de fato aparece e de fato restaura.
+ */
+describe('historico dos documentos do site', () => {
+  const institucional = () => `${base()}/modules/institucional/document`;
+
+  it('a primeira gravacao nao gera versao, a segunda gera', async () => {
+    const primeira = await empresa.client.put(institucional(), {
+      companyName: 'Imobiliária Aurora',
+      history: 'Texto original sobre a empresa.',
+    });
+    expect(primeira.status, primeira.errorMessage ?? '').toBe(200);
+
+    const documento = await empresa.client.get(institucional());
+    const id = documento.body.id as string;
+    expect(id, 'a leitura precisa devolver o id para a tela pedir o historico').toBeTruthy();
+
+    /*
+      Criar nao gera versao: nao havia estado anterior para guardar. A primeira
+      gravacao pode ter criado a linha ou sobrescrito a que o cadastro deixou,
+      entao o que se afirma aqui e o que importa -- depois da SEGUNDA gravacao
+      existe a versao com o texto de antes.
+    */
+    const antes = (await empresa.client.get(`${base()}/historico/content_document/${id}`)).body
+      .items.length as number;
+
+    const segunda = await empresa.client.put(institucional(), {
+      companyName: 'Imobiliária Aurora',
+      history: 'Texto novo, digitado por engano.',
+    });
+    expect(segunda.status, segunda.errorMessage ?? '').toBe(200);
+
+    const historico = await empresa.client.get(`${base()}/historico/content_document/${id}`);
+    expect(historico.body.items.length).toBe(antes + 1);
+    expect(historico.body.items[0].camposAlterados).toContain('history');
+    expect(historico.body.items[0].autor).toBe(empresa.email);
+  });
+
+  it('o texto do institucional volta ao que era', async () => {
+    await empresa.client.put(institucional(), {
+      companyName: 'Imobiliária Aurora',
+      history: 'Atendemos a região desde 1998.',
+    });
+    await empresa.client.put(institucional(), {
+      companyName: 'Imobiliária Aurora',
+      history: 'Apagado por engano.',
+    });
+
+    const id = (await empresa.client.get(institucional())).body.id as string;
+    const historico = await empresa.client.get(`${base()}/historico/content_document/${id}`);
+    const versao = historico.body.items[0];
+
+    const lida = await empresa.client.get(`${base()}/historico/versao/${versao.id}`);
+    // O instantaneo do documento guarda `data` inteiro, nao um campo recortado.
+    expect((lida.body.versao.instantaneo.data as Record<string, unknown>).history).toBe(
+      'Atendemos a região desde 1998.',
+    );
+
+    const restaurado = await empresa.client.post(
+      `${base()}/historico/versao/${versao.id}/restaurar`,
+      { confirmado: true },
+    );
+    expect(restaurado.status, restaurado.errorMessage ?? '').toBe(200);
+
+    const agora = await empresa.client.get(institucional());
+    expect(agora.body.data.history).toBe('Atendemos a região desde 1998.');
+  });
+
+  it('o telefone do contato volta ao que era', async () => {
+    const contato = () => `${base()}/modules/contato/document`;
+    await empresa.client.put(contato(), { phone: '(19) 3333-1000' });
+    await empresa.client.put(contato(), { phone: '(19) 3333-9999' });
+
+    const id = (await empresa.client.get(contato())).body.id as string;
+    const historico = await empresa.client.get(`${base()}/historico/content_document/${id}`);
+    const versao = historico.body.items.find((v: { camposAlterados: string[] }) =>
+      v.camposAlterados.includes('phone'),
+    );
+    expect(versao, 'a troca de telefone precisa aparecer no historico').toBeTruthy();
+
+    await empresa.client.post(`${base()}/historico/versao/${versao.id}/restaurar`, {
+      confirmado: true,
+    });
+    expect((await empresa.client.get(contato())).body.data.phone).toBe('(19) 3333-1000');
+  });
+});

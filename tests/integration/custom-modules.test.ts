@@ -679,6 +679,58 @@ describe('modulo de documento', () => {
     const response = await empresa.client.get(`${base()}/custom/${modulo.key}/document`);
     expect(response.status).toBe(400);
   });
+
+  /**
+   * O documento gera versao, e volta.
+   *
+   * Esta gravacao escreve por `upsert` (`insert ... onConflictDoUpdate`), e por
+   * isso escapava da varredura de cobertura do historico, que olhava apenas
+   * `.update()` e `.delete()`. Sobrescrever o documento de um modulo proprio
+   * pode apagar a pagina inteira de um servico; sem versao, nada a traz de
+   * volta.
+   */
+  it('sobrescrever o documento gera versao, e ela restaura', async () => {
+    const modulo = await criarModuloOk({ key: 'horarios', name: 'Horarios', kind: 'document' });
+    await definirCampos(modulo.key, [
+      { ...CAMPOS[0]!, fieldKey: 'semana', type: 'text', label: 'Dias de semana' },
+    ]);
+
+    const primeiro = await empresa.client.put(`${base()}/custom/${modulo.key}/document`, {
+      title: 'Horarios de funcionamento',
+      publicationStatus: 'published',
+      data: { semana: '11h as 15h' },
+    });
+    const id = primeiro.body.record.id as string;
+
+    // Criar nao gera versao: nao havia estado anterior para guardar.
+    expect((await empresa.client.get(`${base()}/historico/custom_record/${id}`)).body.items)
+      .toHaveLength(0);
+
+    const segundo = await empresa.client.put(`${base()}/custom/${modulo.key}/document`, {
+      title: 'Horarios de funcionamento',
+      publicationStatus: 'published',
+      data: { semana: '12h as 16h' },
+    });
+    expect(segundo.status, segundo.errorMessage ?? '').toBe(200);
+
+    const historico = await empresa.client.get(`${base()}/historico/custom_record/${id}`);
+    expect(historico.body.items).toHaveLength(1);
+
+    const versao = historico.body.items[0];
+    const lida = await empresa.client.get(`${base()}/historico/versao/${versao.id}`);
+    expect((lida.body.versao.instantaneo.data as Record<string, unknown>).semana).toBe(
+      '11h as 15h',
+    );
+
+    const restaurado = await empresa.client.post(
+      `${base()}/historico/versao/${versao.id}/restaurar`,
+      { confirmado: true },
+    );
+    expect(restaurado.status, restaurado.errorMessage ?? '').toBe(200);
+
+    const agora = await empresa.client.get(`${base()}/custom/${modulo.key}/document`);
+    expect(agora.body.record.data.semana).toBe('11h as 15h');
+  });
 });
 
 describe('API publica', () => {

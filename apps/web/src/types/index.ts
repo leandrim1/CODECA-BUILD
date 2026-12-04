@@ -785,6 +785,8 @@ export type SiteModulesResponse = SiteModulesPayload;
  */
 export interface ModuleDocumentResponse {
   moduleKey: string;
+  /** Identificador da linha; `null` enquanto o documento nunca foi salvo. */
+  id: string | null;
   data: Record<string, unknown>;
   /** Valores dos campos personalizados, fora de `data`. */
   customFields: Record<string, unknown>;

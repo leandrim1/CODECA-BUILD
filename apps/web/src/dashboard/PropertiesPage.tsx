@@ -39,6 +39,7 @@ import {
   CamposPersonalizados,
   useCamposPersonalizados,
 } from '../components/CustomFields.js';
+import { BotaoDeHistorico } from '../components/HistoricoDoConteudo.js';
 import { ResourcePanel } from '../components/ResourcePanel.js';
 import { GalleryField, ImageField } from '../components/MediaPicker.js';
 import { commercialTone, labels, publicationTone, toOptions } from '../utils/labels.js';
@@ -177,6 +178,19 @@ export function PropertiesPage() {
               <ExternalLink aria-hidden="true" className="size-3.5" />
             </a>
           ) : null}
+          {/*
+            O historico fica ANTES de editar e excluir, de proposito: quem abre
+            as acoes da linha por engano encontra primeiro o que so le.
+          */}
+          <BotaoDeHistorico
+            entityType="property"
+            entityId={property.id}
+            rotulo={property.title}
+            onRestaurado={() => {
+              list.reload();
+              facets.reload();
+            }}
+          />
           {can('content:write') ? (
             <Button variant="ghost" size="icon" aria-label={`Editar ${property.title}`} onClick={() => setEditing(property)}>
               <Pencil aria-hidden="true" className="size-3.5" />

@@ -1,4 +1,5 @@
 import { ContentLimitNotice } from '../components/ContentUsage.js';
+import { BotaoDeHistorico } from '../components/HistoricoDoConteudo.js';
 import { useEffect, useState } from 'react';
 import { CalendarPlus, ExternalLink, HardHat, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
@@ -153,6 +154,12 @@ export function ProjectsPage() {
               <ExternalLink aria-hidden="true" className="size-3.5" />
             </a>
           ) : null}
+          <BotaoDeHistorico
+            entityType="project"
+            entityId={project.id}
+            rotulo={project.title}
+            onRestaurado={() => list.reload()}
+          />
           {can('content:write') ? (
             <>
               <Button

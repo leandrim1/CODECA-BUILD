@@ -21,6 +21,7 @@ import { useTenantId } from '../hooks/useAuth.js';
 import { useModulePolicy } from '../hooks/useSiteModules.js';
 import { useMutation, useResource } from '../hooks/useResource.js';
 import { bannerApi } from '../services/endpoints.js';
+import { BotaoDeHistorico } from '../components/HistoricoDoConteudo.js';
 import { ResourcePanel } from '../components/ResourcePanel.js';
 import { ImageField } from '../components/MediaPicker.js';
 import { Can } from '../components/Guards.js';
@@ -137,8 +138,20 @@ export function BannersPage() {
                       <Janela banner={banner} />
                     </div>
 
-                    <Can capability="content:write">
-                      <div className="flex gap-1">
+                    {/*
+                      O historico fica FORA do `Can`: ver como o registro
+                      estava e leitura, e quem so le o conteudo tem direito
+                      a ela. A restauracao, dentro do historico, e que pede
+                      escrita.
+                    */}
+                    <div className="flex gap-1">
+                      <BotaoDeHistorico
+                        entityType="banner"
+                        entityId={banner.id}
+                        rotulo={banner.title}
+                        onRestaurado={() => banners.reload()}
+                      />
+                      <Can capability="content:write">
                         <Button variant="ghost" size="sm" onClick={() => setEditando(banner)}>
                           <Pencil aria-hidden="true" className="size-4" />
                           <span className="sr-only">Editar</span>
@@ -147,8 +160,8 @@ export function BannersPage() {
                           <Trash2 aria-hidden="true" className="size-4" />
                           <span className="sr-only">Remover</span>
                         </Button>
-                      </div>
-                    </Can>
+                      </Can>
+                    </div>
                   </CardBody>
                 </Card>
               ))}

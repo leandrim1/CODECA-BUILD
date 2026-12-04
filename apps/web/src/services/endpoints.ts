@@ -476,6 +476,62 @@ export const projectApi = {
     api.delete<void>(`${tenantBase(tenantId)}/projects/${projectId}/updates/${updateId}`),
 };
 
+/**
+ * Historico de conteudo: ver versoes anteriores e voltar a elas.
+ *
+ * Um cliente so para as doze entidades versionadas, porque as rotas sao
+ * genericas: `entityType` + `entityId`. Um cliente por modulo seria doze
+ * copias da mesma chamada.
+ */
+export const historicoApi = {
+  lista: (tenantId: string, entityType: string, entityId: string, page = 1) =>
+    api.get<{
+      items: Array<{
+        id: string;
+        criadaEm: string;
+        autor: string;
+        origem: string;
+        camposAlterados: string[];
+      }>;
+      page: number;
+      pageSize: number;
+      total: number;
+      totalPages: number;
+      /** Quantas versoes a plataforma guarda. A tela diz ao cliente. */
+      maxVersoes: number;
+    }>(`/api/tenants/${tenantId}/historico/${entityType}/${entityId}${query({ page })}`),
+
+  versao: (tenantId: string, versaoId: string) =>
+    api.get<{
+      versao: {
+        id: string;
+        entityType: string;
+        entityId: string;
+        criadaEm: string;
+        autor: string;
+        origem: string;
+        camposAlterados: string[];
+        /** Como o registro ESTAVA. E o que a tela mostra como "era assim". */
+        instantaneo: Record<string, unknown>;
+      };
+    }>(`/api/tenants/${tenantId}/historico/versao/${versaoId}`),
+
+  /**
+   * Volta o registro ao estado da versao.
+   *
+   * `confirmado` nao e formalidade da tela: sem ele a rota responde 422. Quem
+   * recusa e o schema do servidor.
+   */
+  restaurar: (tenantId: string, versaoId: string) =>
+    api.post<{
+      entityType: string;
+      entityId: string;
+      camposRestaurados: string[];
+      /** Campos da versao que o tipo de conteudo nao tem mais. A tela mostra. */
+      camposIgnorados: string[];
+    }>(`/api/tenants/${tenantId}/historico/versao/${versaoId}/restaurar`, { confirmado: true }),
+};
+
 export const contentApi = {
   services: (tenantId: string, params: Record<string, string | number | undefined> = {}) =>
     api.get<Paginated<ServiceRecord>>(`${tenantBase(tenantId)}/services${query(params)}`),

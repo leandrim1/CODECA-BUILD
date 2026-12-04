@@ -27,6 +27,7 @@ import {
   CamposPersonalizados,
   useCamposPersonalizados,
 } from '../components/CustomFields.js';
+import { BotaoDeHistorico } from '../components/HistoricoDoConteudo.js';
 import { ResourcePanel } from '../components/ResourcePanel.js';
 import { ImageField } from '../components/MediaPicker.js';
 import { labels, publicationTone, toOptions } from '../utils/labels.js';
@@ -112,8 +113,20 @@ export function ServicesPage() {
                         ))}
                       </ul>
                     ) : null}
-                    {can('content:write') ? (
-                      <div className="mt-2 flex gap-1.5">
+                    {/*
+                      O historico fica FORA do `can('content:write')`: ver como
+                      o servico estava e leitura, e quem so le o conteudo tem
+                      direito a ela. A restauracao, dentro do historico, e que
+                      pede escrita.
+                    */}
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      <BotaoDeHistorico
+                        entityType="service"
+                        entityId={service.id}
+                        rotulo={service.title}
+                        onRestaurado={() => list.reload()}
+                      />
+                      {can('content:write') ? (
                         <Button
                           variant="outline"
                           size="sm"
@@ -122,18 +135,18 @@ export function ServicesPage() {
                         >
                           Editar
                         </Button>
-                        {can('content:delete') ? (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            aria-label={`Excluir ${service.title}`}
-                            onClick={() => setRemoving(service)}
-                          >
-                            <Trash2 aria-hidden="true" className="size-3.5 text-rose-600" />
-                          </Button>
-                        ) : null}
-                      </div>
-                    ) : null}
+                      ) : null}
+                      {can('content:delete') ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Excluir ${service.title}`}
+                          onClick={() => setRemoving(service)}
+                        >
+                          <Trash2 aria-hidden="true" className="size-3.5 text-rose-600" />
+                        </Button>
+                      ) : null}
+                    </div>
                   </CardBody>
                 </Card>
               ))}

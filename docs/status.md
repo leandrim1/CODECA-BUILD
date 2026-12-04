@@ -102,6 +102,8 @@ Legenda:
 | Rascunho e publicado por registro | Pronto | `publication_status`; a API publica entrega so o publicado |
 | Aviso de publicacao ao site do cliente | Pronto | webhook `content.published` assinado, com fila persistida e retentativa |
 | Biblioteca de midia no Vercel Blob | Pronto | prefixo por empresa, tipo e tamanho validados no servidor |
+| Historico de alteracoes de conteudo | Pronto | 12 entidades versionadas, 20 versoes por registro, quem/quando/o que mudou/de onde veio; restauracao confirmada e desfazivel. Ver [historico-de-conteudo.md](historico-de-conteudo.md) |
+| Historico na sincronizacao e na importacao | **Pendente** | `lib/sync/applier.ts` e `lib/import/apply.ts`; declarados em `PENDENTES` no teste de cobertura. A sincronizacao ja sabe desfazer o que aplicou por `revert_value` |
 
 ## API publica e SDK
 
@@ -259,6 +261,9 @@ pagamento).
 | Migracao 0018 (limite geral, ajustes por empresa, descricoes, aditiva) | `integration/migrations.test.ts` |
 | Texto dos beneficios dos planos (a partir dos dados) | `unit/plan-benefits.test.ts` |
 | Texto da landing a partir dos planos (beneficios, preco, FAQ) | `unit/landing-plans.test.ts` |
+| Historico de conteudo: editar/ver/voltar, exclusao, retencao de 20, isolamento entre empresas, documentos por `upsert` | `integration/historico-de-conteudo.test.ts`, `integration/custom-modules.test.ts` |
+| Nenhuma escrita de conteudo sem registrar versao (varredura de `routes/`, `lib/sync/`, `lib/import/`) | `unit/cobertura-do-historico.test.ts` |
+| Tela do historico: teto visivel, confirmacao antes de voltar, campo que nao voltou, quem so le | `apps/web/src/components/HistoricoDoConteudo.test.tsx` |
 | Cache de consultas (frescor, deduplicacao, cancelamento, invalidacao, erro, logout) | `unit/query-cache.test.ts` |
 | Ligacao rede-cache (escrita envelhece o cache, 401 encerra a sessao) | `unit/api-client-cache.test.ts` |
 | Permissoes por papel | `integration/rbac.test.ts` |

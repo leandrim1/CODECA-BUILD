@@ -24,6 +24,7 @@ import { useMutation, useResource } from '../hooks/useResource.js';
 import { useSiteModules } from '../hooks/useSiteModules.js';
 import { customModuleApi } from '../services/endpoints.js';
 import { CampoPersonalizado } from '../components/CustomFields.js';
+import { BotaoDeHistorico } from '../components/HistoricoDoConteudo.js';
 import { ResourcePanel } from '../components/ResourcePanel.js';
 import { labels, publicationTone, toOptions } from '../utils/labels.js';
 import type { CustomRecordRow, SiteModuleFieldView } from '../types/index.js';
@@ -83,24 +84,42 @@ export function CustomModulePage({ moduleKey }: { moduleKey: string }) {
       {
         key: 'acoes',
         header: '',
-        render: (row) =>
-          can('content:write') ? (
-            <div className="flex justify-end gap-1">
+        render: (row) => (
+          <div className="flex justify-end gap-1">
+            {/*
+              `custom_record` cobre TODOS os modulos proprios: o tipo do
+              conteudo esta no proprio registro (`module_key`), nao no tipo da
+              entidade. Entao esta linha vale para os dez modulos de uma vez --
+              e para os que o cliente criar depois.
+            */}
+            <BotaoDeHistorico
+              entityType="custom_record"
+              entityId={row.id}
+              rotulo={row.title}
+              onRestaurado={() => lista.reload()}
+            />
+            {can('content:write') ? (
               <Button variant="ghost" size="sm" onClick={() => setEditando(row)}>
                 <Pencil aria-hidden="true" className="size-4" />
                 <span className="sr-only">Editar {row.title}</span>
               </Button>
-              {can('content:delete') ? (
-                <Button variant="ghost" size="sm" onClick={() => setRemovendo(row)}>
-                  <Trash2 aria-hidden="true" className="size-4" />
-                  <span className="sr-only">Excluir {row.title}</span>
-                </Button>
-              ) : null}
-            </div>
-          ) : null,
+            ) : null}
+            {can('content:write') && can('content:delete') ? (
+              <Button variant="ghost" size="sm" onClick={() => setRemovendo(row)}>
+                <Trash2 aria-hidden="true" className="size-4" />
+                <span className="sr-only">Excluir {row.title}</span>
+              </Button>
+            ) : null}
+          </div>
+        ),
       },
     ],
-    [can],
+    /*
+      `lista.reload` entra nas dependencias para a coluna nao guardar uma
+      funcao de uma consulta antiga. O hook devolve a mesma referencia sempre,
+      entao isto nao remonta nada -- e deixa de depender disso.
+    */
+    [can, lista.reload],
   );
 
   // A moldura carrega os modulos uma vez; enquanto nao chegou, nao se sabe se
@@ -398,6 +417,21 @@ export function CustomDocumentPage({ moduleKey }: { moduleKey: string }) {
             <PageHeader
               title={dados.module.name}
               description={dados.module.description || 'Conteúdo deste projeto.'}
+              /*
+                Modulo de documento tem UM registro, e a pagina inteira e ele:
+                o historico fica no cabecalho, nao numa linha de tabela. Sem
+                `record` o documento nunca foi salvo, e nao existe historico.
+              */
+              actions={
+                dados.record ? (
+                  <BotaoDeHistorico
+                    entityType="custom_record"
+                    entityId={dados.record.id}
+                    rotulo={dados.module.name}
+                    onRestaurado={() => documento.reload()}
+                  />
+                ) : undefined
+              }
             />
             <Card>
               <CardBody className="grid gap-4">

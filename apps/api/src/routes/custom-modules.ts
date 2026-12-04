@@ -491,6 +491,29 @@ export function customModuleRoutes() {
     });
 
     const publicando = input.publicationStatus === 'published';
+
+    /*
+      VERSAO ANTES DA GRAVACAO, E SO QUANDO JA HAVIA DOCUMENTO.
+
+      Esta e uma gravacao por `upsert`: a primeira chamada cria o documento, as
+      seguintes o sobrescrevem. Sem `atual` nao existe estado anterior para
+      guardar -- e e a mesma regra do resto do historico: criar nao gera versao.
+
+      Com `atual`, gera. Era aqui uma lacuna: a varredura de cobertura so olhava
+      `.update()` e `.delete()`, e um `upsert` passava por ela sem registrar
+      nada. O documento de um modulo proprio pode ser a pagina inteira de um
+      servico, e sobrescreve-la sem historico e o caso exato que a etapa 8
+      existe para impedir.
+    */
+    if (atual) {
+      await versionarDoContexto(c, {
+        entityType: 'custom_record',
+        entityId: atual.id,
+        anterior: atual as unknown as Record<string, unknown>,
+        proximo: { title: input.title, data: valores, publicationStatus: input.publicationStatus },
+      });
+    }
+
     const [row] = await ctx.db
       .insert(schema.customRecords)
       .values({
