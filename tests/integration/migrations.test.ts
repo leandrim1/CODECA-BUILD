@@ -58,6 +58,7 @@ const LIMITE_GERAL = '0018_limite_geral_de_conteudos.sql';
 const ACENTOS = '0019_acentos_nos_textos_de_fabrica.sql';
 const LOGIN_EXTERNO = '0020_login_com_provedores_externos.sql';
 const CODIGOS_DE_ACESSO = '0021_codigos_de_acesso_por_email.sql';
+const PROPOSTAS_DA_IA = '0042_propostas_da_inteligencia.sql';
 const REMOVIDAS = ['pages', 'page_versions', 'navigation_menus', 'redirects', 'site_settings'];
 
 /**
@@ -1240,6 +1241,127 @@ describe('codigos de acesso por e-mail', () => {
       await banco.aplicar();
       await banco.aplicar();
       expect(await banco.db.select().from(schema.loginCodes)).toHaveLength(0);
+    } finally {
+      await banco.close();
+    }
+  });
+});
+
+/**
+ * As tabelas da CODECA Intelligence.
+ *
+ * O que estes casos protegem nao e "a tabela existe" -- a suite inteira
+ * falharia sem ela. E a correspondencia entre o SQL e o mapeamento do Drizzle:
+ * uma coluna com nome diferente dos dois lados passa pelo `tsc`, passa pela
+ * migracao, e so aparece em producao como consulta que nao acha nada. Gravar e
+ * ler de volta pelo Drizzle prova que os dois concordam.
+ */
+describe('propostas da CODECA Intelligence', () => {
+  async function umaEmpresaComSite(db: Database) {
+    await seedDatabase(db, { demo: { email: 'demo@horizonte.com.br', password: 'senhaSegura123!' } });
+    const [site] = await db.select({ id: schema.sites.id, tenantId: schema.sites.tenantId }).from(schema.sites).limit(1);
+    expect(site, 'o seed precisa deixar um site').toBeDefined();
+    return site!;
+  }
+
+  it('so acrescenta: nenhum conteudo existente e tocado', async () => {
+    const banco = await bancoAntesDe(PROPOSTAS_DA_IA);
+    try {
+      const site = await umaEmpresaComSite(banco.db);
+      const antes = await banco.db.select().from(schema.services);
+
+      await banco.aplicar();
+
+      expect(await banco.db.select().from(schema.services)).toEqual(antes);
+      expect(await banco.db.select().from(schema.aiProposals)).toHaveLength(0);
+      expect(site.tenantId).toBeTruthy();
+    } finally {
+      await banco.close();
+    }
+  });
+
+  it('a proposta nasce pendente, com previa e prazo, e aceita o ciclo de decisao', async () => {
+    const banco = await bancoAntesDe(PROPOSTAS_DA_IA);
+    try {
+      const site = await umaEmpresaComSite(banco.db);
+      await banco.aplicar();
+
+      const [conversa] = await banco.db
+        .insert(schema.aiConversations)
+        .values({ tenantId: site.tenantId, siteId: site.id, titulo: 'Mudar o horário' })
+        .returning();
+
+      const [proposta] = await banco.db
+        .insert(schema.aiProposals)
+        .values({
+          tenantId: site.tenantId,
+          siteId: site.id,
+          conversaId: conversa!.id,
+          operacao: 'documento.editar',
+          argumentos: { moduleKey: 'contato', campos: { phone: '(19) 3333-1000' } },
+          resumo: 'Alterar o telefone em Contato.',
+          previa: [{ campo: 'phone', rotulo: 'Telefone', de: '(19) 3333-9999', para: '(19) 3333-1000' }],
+          expiraEm: new Date(Date.now() + 1_800_000),
+        })
+        .returning();
+
+      // O padrao do banco, e nao o que a aplicacao escolheu mandar.
+      expect(proposta).toMatchObject({ status: 'pendente', motivo: '', resultado: null, decididaEm: null });
+      expect(proposta!.previa[0]?.de).toBe('(19) 3333-9999');
+
+      await banco.db
+        .update(schema.aiProposals)
+        .set({ status: 'aplicada', decididaEm: new Date(), resultado: { entityId: 'abc' } })
+        .where(eq(schema.aiProposals.id, proposta!.id));
+
+      const [depois] = await banco.db.select().from(schema.aiProposals);
+      expect(depois?.status).toBe('aplicada');
+      expect(depois?.resultado).toEqual({ entityId: 'abc' });
+    } finally {
+      await banco.close();
+    }
+  });
+
+  it('apagar a conversa leva as mensagens e as propostas dela', async () => {
+    const banco = await bancoAntesDe(PROPOSTAS_DA_IA);
+    try {
+      const site = await umaEmpresaComSite(banco.db);
+      await banco.aplicar();
+
+      const [conversa] = await banco.db
+        .insert(schema.aiConversations)
+        .values({ tenantId: site.tenantId, siteId: site.id })
+        .returning();
+      await banco.db
+        .insert(schema.aiMessages)
+        .values({ conversaId: conversa!.id, tenantId: site.tenantId, autor: 'cliente', corpo: 'muda o telefone' });
+      await banco.db.insert(schema.aiProposals).values({
+        tenantId: site.tenantId,
+        siteId: site.id,
+        conversaId: conversa!.id,
+        operacao: 'documento.editar',
+        argumentos: {},
+        expiraEm: new Date(Date.now() + 1000),
+      });
+
+      await banco.db.delete(schema.aiConversations).where(eq(schema.aiConversations.id, conversa!.id));
+
+      // Sem `cascade`, uma conversa apagada deixaria proposta orfa -- e uma
+      // proposta sem conversa nao tem como ser mostrada nem decidida.
+      expect(await banco.db.select().from(schema.aiMessages)).toHaveLength(0);
+      expect(await banco.db.select().from(schema.aiProposals)).toHaveLength(0);
+    } finally {
+      await banco.close();
+    }
+  });
+
+  it('e segura de reaplicar', async () => {
+    const banco = await bancoAntesDe(PROPOSTAS_DA_IA);
+    try {
+      await umaEmpresaComSite(banco.db);
+      await banco.aplicar();
+      await banco.aplicar();
+      expect(await banco.db.select().from(schema.aiProposals)).toHaveLength(0);
     } finally {
       await banco.close();
     }

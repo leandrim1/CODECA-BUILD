@@ -19,6 +19,7 @@ export * from './consent.js';
 export * from './segments.js';
 export * from './suporte.js';
 export * from './versoes.js';
+export * from './inteligencia.js';
 export * from './suporte/base.js';
 export * from './suporte/conversa.js';
 export * from './suporte/artigos-iniciais.js';

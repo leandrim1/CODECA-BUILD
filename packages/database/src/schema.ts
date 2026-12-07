@@ -18,6 +18,8 @@ import {
 import { sql } from 'drizzle-orm';
 import type {
   AddressInput,
+  CampoDaPrevia,
+  StatusDaProposta,
   ConsentTool,
   LeadInterestType,
   PlanBillingInput,
@@ -3220,5 +3222,114 @@ export const contentVersions = pgTable(
       table.createdAt,
     ),
     index('content_versions_tenant_idx').on(table.tenantId, table.createdAt),
+  ],
+);
+
+/**
+ * CODECA Intelligence: a conversa em que o cliente pede alteracoes.
+ *
+ * Separada de `support_conversations` de proposito. As duas tem maquinas de
+ * estado sem interseccao: a do suporte caminha para "escalada para uma pessoa"
+ * e vira chamado; esta caminha para "proposta aprovada" e vira alteracao de
+ * conteudo. Uma tabela para as duas teria colunas nulas em metade das linhas e
+ * um `status` que significa coisas diferentes conforme a origem.
+ *
+ * O porque esta na migracao `0042`.
+ */
+export const aiConversations = pgTable(
+  'ai_conversations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    siteId: uuid('site_id')
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    abertaPor: uuid('aberta_por').references(() => users.id, { onDelete: 'set null' }),
+    /** Derivado do primeiro pedido: e o que a lista mostra. */
+    titulo: text('titulo').notNull().default(''),
+    provedor: text('provedor').notNull().default(''),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [index('ai_conversations_tenant_idx').on(table.tenantId, table.createdAt)],
+);
+
+export type AutorDaInteligencia = 'cliente' | 'assistente' | 'sistema';
+
+/** As mensagens de uma conversa da Intelligence. */
+export const aiMessages = pgTable(
+  'ai_messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    conversaId: uuid('conversa_id')
+      .notNull()
+      .references(() => aiConversations.id, { onDelete: 'cascade' }),
+    /** Repetido da conversa: o isolamento nao deve depender de um `join`. */
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    /**
+     * `sistema` e o servidor falando.
+     *
+     * E o autor de toda confirmacao de alteracao -- deliberadamente, para a
+     * frase "pronto, mudei" nunca sair do modelo. A especificacao proibe a IA
+     * afirmar que alterou algo, e a unica forma de garantir isso e a
+     * confirmacao nao passar por ela.
+     */
+    autor: text('autor').$type<AutorDaInteligencia>().notNull(),
+    corpo: text('corpo').notNull(),
+    createdAt,
+  },
+  (table) => [index('ai_messages_conversa_idx').on(table.conversaId, table.createdAt)],
+);
+
+/**
+ * Uma alteracao que a IA PROPOS, esperando a decisao do cliente.
+ *
+ * E a materializacao da regra de que a IA nao escreve. Nada chega ao conteudo
+ * sem uma linha daqui em `aplicada`, e essa transicao so acontece com a
+ * aprovacao explicita de uma pessoa.
+ *
+ * Guarda tres coisas que parecem redundantes e nao sao: `argumentos` (o que
+ * sera enviado), `previa` (o que o cliente VIU ao aprovar) e `resultado` (o que
+ * de fato aconteceu). Ver a migracao `0042`.
+ */
+export const aiProposals = pgTable(
+  'ai_proposals',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    siteId: uuid('site_id')
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    conversaId: uuid('conversa_id')
+      .notNull()
+      .references(() => aiConversations.id, { onDelete: 'cascade' }),
+    /** Chave de `OPERACOES_DA_IA`. O caminho da rota vive no servidor. */
+    operacao: text('operacao').notNull(),
+    /** Ja validados pelo schema da operacao. */
+    argumentos: jsonb('argumentos').$type<Record<string, unknown>>().notNull(),
+    /** Uma frase do SERVIDOR sobre o que vai acontecer. */
+    resumo: text('resumo').notNull().default(''),
+    /** O que o cliente viu. Guardada, nao recalculada. */
+    previa: jsonb('previa').$type<CampoDaPrevia[]>().notNull().default([]),
+    status: text('status').$type<StatusDaProposta>().notNull().default('pendente'),
+    /** Por que nasceu invalida, ou por que a aplicacao falhou. */
+    motivo: text('motivo').notNull().default(''),
+    resultado: jsonb('resultado').$type<Record<string, unknown>>(),
+    criadaPor: uuid('criada_por').references(() => users.id, { onDelete: 'set null' }),
+    decididaPor: uuid('decidida_por').references(() => users.id, { onDelete: 'set null' }),
+    decididaEm: timestamp('decidida_em', { withTimezone: true }),
+    expiraEm: timestamp('expira_em', { withTimezone: true }).notNull(),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [
+    index('ai_proposals_conversa_idx').on(table.conversaId, table.createdAt),
+    index('ai_proposals_pendentes_idx').on(table.tenantId, table.status, table.expiraEm),
   ],
 );
