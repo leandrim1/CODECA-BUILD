@@ -28,6 +28,7 @@ import { platformBaseRoutes } from './routes/platform-base.js';
 import { platformChamadosRoutes } from './routes/platform-chamados.js';
 import { suporteConversaRoutes } from './routes/suporte-conversa.js';
 import { historicoRoutes } from './routes/historico.js';
+import { inteligenciaRoutes } from './routes/inteligencia.js';
 import { suporteRoutes } from './routes/suporte.js';
 import { mediaRoutes } from './routes/media.js';
 import { moduleRoutes } from './routes/modules.js';
@@ -211,6 +212,14 @@ export function createApp(options: CreateAppOptions = {}) {
   tenantScoped.route('/', mediaRoutes());
   tenantScoped.route('/', leadRoutes());
   tenantScoped.route('/', historicoRoutes());
+  /*
+    CODECA Intelligence. Recebe `app.fetch` porque a aplicacao de uma proposta
+    aprovada e despachada para a MESMA rota que o painel usa, dentro deste
+    processo -- o mesmo padrao do site de demonstracao, duas linhas abaixo da
+    montagem de `/demo`, e pelo mesmo motivo: nao ha segundo caminho de escrita
+    para manter nem para esquecer de proteger.
+  */
+  tenantScoped.route('/', inteligenciaRoutes((request) => app.fetch(request)));
   tenantScoped.route('/', suporteRoutes());
   tenantScoped.route('/', suporteConversaRoutes());
   tenantScoped.route('/', domainRoutes());

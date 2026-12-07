@@ -55,10 +55,18 @@ function tabelasDeEmpresa(): Set<string> {
   return donas;
 }
 
-/** Arquivos de rota montados sob `tenantScoped` em `app.ts`. */
+/**
+ * Arquivos de rota montados sob `tenantScoped` em `app.ts`.
+ *
+ * O padrao aceita roteador COM argumento (`inteligenciaRoutes((r) => ...)`),
+ * e nao so `rota()`. A primeira versao exigia parenteses vazios, e por isso
+ * deixaria de varrer exatamente o tipo de rota mais arriscado: a que recebe
+ * algo de fora. Descoberto ao montar a CODECA Intelligence, que recebe
+ * `app.fetch` -- o arquivo ficou de fora da varredura sem nenhum aviso.
+ */
 function arquivosDeEmpresa(): string[] {
   const app = readFileSync('apps/api/src/app.ts', 'utf-8');
-  const montadas = [...app.matchAll(/tenantScoped\.route\('\/', (\w+)\(\)\)/g)].map((m) => m[1]!);
+  const montadas = [...app.matchAll(/tenantScoped\.route\('\/', (\w+)\(/g)].map((m) => m[1]!);
   return readdirSync(RAIZ)
     .filter((f) => f.endsWith('.ts'))
     .filter((f) => {
@@ -118,6 +126,15 @@ describe('isolamento entre empresas nas rotas', () => {
     // Sem isto, um erro de caminho faria o teste passar varrendo o vazio.
     expect(donas.size).toBeGreaterThan(40);
     expect(arquivos.length).toBeGreaterThan(10);
+  });
+
+  it('a varredura inclui roteador montado com argumento', () => {
+    /*
+      `inteligencia.ts` e montado como `inteligenciaRoutes((r) => app.fetch(r))`.
+      Se este nome sair da lista, a rota que ESCREVE conteudo a pedido da IA
+      deixa de ser varrida -- e e a ultima que se quer fora.
+    */
+    expect(arquivos).toContain('inteligencia.ts');
   });
 
   it('nenhuma consulta de empresa roda sem filtro de empresa ou site', () => {

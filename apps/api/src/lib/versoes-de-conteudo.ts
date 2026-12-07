@@ -16,6 +16,7 @@ import {
   type EntidadeVersionada,
   type OrigemDaAlteracao,
 } from '@codeca/shared';
+import { CABECALHO_DE_ORIGEM, origemInterna } from './origem-interna.js';
 
 /**
  * O historico de conteudo: registrar, listar e restaurar.
@@ -299,8 +300,21 @@ export async function versionarDoContexto(
     anterior: input.anterior,
     ...(input.proximo ? { proximo: input.proximo } : {}),
     ator: { userId: session?.user.id ?? null, email: session?.user.email ?? '' },
-    origem: input.origem ?? 'painel',
+    origem: input.origem ?? origemDoPedido(c),
   });
+}
+
+/**
+ * A origem quando quem chama nao declarou uma.
+ *
+ * `painel` para a escrita pela tela, que e a esmagadora maioria. Quando a
+ * requisicao traz o selo interno deste processo, a origem dele -- e assim
+ * uma alteracao aplicada pela CODECA Intelligence aparece no historico como
+ * `assistente` sem que nenhuma das rotas de conteudo precise saber que a
+ * Intelligence existe.
+ */
+function origemDoPedido(c: ContextoDaRequisicao): OrigemDaAlteracao {
+  return origemInterna(c.req?.header(CABECALHO_DE_ORIGEM)) ?? 'painel';
 }
 
 /** O minimo do contexto Hono que este auxiliar usa. */
@@ -308,6 +322,11 @@ interface ContextoDaRequisicao {
   get(chave: 'ctx'): { db: Database };
   get(chave: 'tenant'): { tenantId: string; siteId: string };
   get(chave: 'session'): { user: { id: string; email: string } } | undefined;
+  /**
+   * Opcional porque este auxiliar e chamado tambem de lugares sem requisicao.
+   * Quando existe, e dele que sai a origem de um despacho interno.
+   */
+  req?: { header(nome: string): string | undefined };
 }
 
 /**
@@ -372,7 +391,7 @@ export async function apagarComVersao<T extends Record<string, unknown>>(
       entityId: input.entityId,
       anterior: linha,
       ator: { userId: session?.user.id ?? null, email: session?.user.email ?? '' },
-      origem: input.origem ?? 'painel',
+      origem: input.origem ?? origemDoPedido(c),
     });
 
     return linha;

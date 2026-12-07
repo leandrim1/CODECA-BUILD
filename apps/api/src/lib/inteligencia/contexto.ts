@@ -23,7 +23,10 @@ import { loadSiteModules } from '../modules.js';
  * Entao a fronteira foi desenhada, e nao herdada. Vai para o provedor:
  *
  * - a ESTRUTURA do site: modulos habilitados, campos, rotulos, tipos;
- * - o VALOR ATUAL dos documentos institucional e contato;
+ * - o VALOR ATUAL dos documentos institucional e contato -- o que inclui, de
+ *   proposito, o e-mail e o telefone de contato DA EMPRESA. Sao campos que o
+ *   site publica para qualquer visitante, e sem ve-los a Intelligence nao
+ *   consegue propor "troque o telefone de contato";
  * - a LISTA dos registros das colecoes: identificador e titulo.
  *
  * Nao vai, e nao e esquecimento:

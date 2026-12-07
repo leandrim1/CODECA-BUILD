@@ -117,6 +117,18 @@ export const RATE_LIMITS = {
     duvida e curto para um botao em repeticao.
   */
   suporteAssistente: { action: 'suporte_assistente', limit: 40, windowSeconds: 3600 },
+  /*
+    Pedidos a CODECA Intelligence, por EMPRESA.
+
+    Mais apertada que a do assistente de suporte, por dois motivos medidos
+    aqui: o prompt carrega o retrato do site (mais caro por chamada que uma
+    pergunta com trechos da base), e cada pedido que vira proposta ocupa uma
+    vaga na fila de decisao -- que tem teto proprio, de dez pendentes.
+
+    Trinta por hora e folgado para quem esta mantendo o site e curto para um
+    laco na tela.
+  */
+  inteligenciaPedido: { action: 'inteligencia_pedido', limit: 30, windowSeconds: 3600 },
 } as const satisfies Record<string, RateLimitRule>;
 
 export interface RateLimitResult {
